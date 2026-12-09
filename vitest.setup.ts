@@ -14,6 +14,7 @@ afterEach(() => {
 
 afterAll(() => mswServer.close());
 
+vi.stubGlobal('localStorage', jsdom.window.localStorage);
 vi.stubGlobal('ResizeObserver', ResizeObserver);
 vi.stubGlobal(
   'matchMedia',
