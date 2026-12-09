@@ -76,7 +76,12 @@ export function transformCss(cssContent: string, language: CssLanguages) {
     Stylus(): Promise<string> {
       return new Promise((resolve, reject) => {
         globalThis.stylus.render(cssContent, (error: Error, css: string) => {
-          if (error) reject(error);
+          if (error) {
+            reject(error);
+
+            return;
+          }
+
           resolve(css);
         });
       });

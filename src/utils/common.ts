@@ -55,6 +55,5 @@ export function utoa(str: string) {
 
   // Uint8Array#toBase64() 尚未進入 baseline widely available（Safari 18.2 / Chrome 140 起），
   // 且無法被打包工具降級，故維持 btoa
-  // eslint-disable-next-line unicorn/prefer-uint8array-base64
   return btoa(binary);
 }

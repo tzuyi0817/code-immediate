@@ -7,17 +7,17 @@ import { renderComponent } from '@/test-utils/render';
 import { sleep } from '@/utils/common';
 import { registerIcons } from '@/utils/register-icons';
 
+vi.mock('@/utils/load-parse', () => {
+  return {
+    loadParseSource: vi.fn(),
+  };
+});
+
 describe('home page LanguageSelect component', () => {
   const languageMap = HTML_LANGUAGE_MAP;
   const languages = Object.keys(HTML_LANGUAGE_MAP);
 
   registerIcons();
-
-  vi.mock('@/utils/load-parse', () => {
-    return {
-      loadParseSource: vi.fn(),
-    };
-  });
 
   it('renders the correct content', () => {
     renderComponent(LanguageSelect, {
