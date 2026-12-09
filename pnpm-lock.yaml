@@ -328,8 +328,8 @@ importers:
         specifier: ^8.5.34
         version: 8.5.34
       postcss-nested:
-        specifier: ^8.0.1
-        version: 8.0.1(postcss@8.5.34)
+        specifier: ^9.0.1
+        version: 9.0.1(postcss@8.5.34)
       postcss-preset-env:
         specifier: ^11.6.3
         version: 11.6.3(postcss@8.5.34)
@@ -4442,8 +4442,8 @@ packages:
     peerDependencies:
       postcss: ^8.4
 
-  postcss-nested@8.0.1:
-    resolution: {integrity: sha512-PvSIwDVh1NTw939iu4FBK+oeZfSm0cbErFAjXCTPiStammzobBNE2SiQNezy8Xp+Oud2uLXaLpTauv3UdxWjbQ==}
+  postcss-nested@9.0.1:
+    resolution: {integrity: sha512-FfeEbUMZ9nhld7AUMA32mGKstuXpQoDNj60v722j6+vH06H2kfuGhjmYdxDlkslx8H9+GrR7/cvlfS1zsuBscw==}
     engines: {node: ^22.0.0 || ^24.0.0 || >= 26.0.0}
     peerDependencies:
       postcss: ^8.2.14
@@ -10337,7 +10337,7 @@ snapshots:
       postcss: 8.5.34
       postcss-value-parser: 4.2.0
 
-  postcss-nested@8.0.1(postcss@8.5.34):
+  postcss-nested@9.0.1(postcss@8.5.34):
     dependencies:
       postcss: 8.5.34
       postcss-selector-parser: 7.2.1
