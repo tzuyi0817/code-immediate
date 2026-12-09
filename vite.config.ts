@@ -2,17 +2,38 @@ import { fileURLToPath, URL } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import vue from '@vitejs/plugin-vue';
 import { visualizer } from 'rollup-plugin-visualizer';
-import { defineConfig } from 'vite';
+import { defineConfig, type Connect, type Plugin } from 'vite';
 import { createHtmlPlugin } from 'vite-plugin-html';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
 
 const treeshake = { manualPureFunctions: ['console.log'] };
+
+/**
+ * WebContainer 需要 cross-origin isolation（SharedArrayBuffer）。
+ * 只對 /next 的文件送出 COOP / COEP，舊路由維持原樣；正式環境的對應設定在 vercel.json。
+ */
+function crossOriginIsolation(): Plugin {
+  const isolate: Connect.NextHandleFunction = (req, res, next) => {
+    if (/^\/next(?:[/?]|$)/.test(req.url ?? '')) {
+      res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+      res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
+    }
+    next();
+  };
+
+  return {
+    name: 'cross-origin-isolation',
+    configureServer: server => void server.middlewares.use(isolate),
+    configurePreviewServer: server => void server.middlewares.use(isolate),
+  };
+}
 
 export default defineConfig({
   base: './',
   plugins: [
     vue(),
     tailwindcss(),
+    crossOriginIsolation(),
     nodePolyfills({
       globals: {
         Buffer: true,
