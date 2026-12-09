@@ -51,7 +51,7 @@
     "@component-hook/eslint-plugin": "^1.10.0",
     "@shikijs/monaco": "4.6.1",
     "@tailwindcss/vite": "^4.3.5",
-    "@testing-library/jest-dom": "^7.0.1",
+    "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/user-event": "^14.6.14",
     "@testing-library/vue": "^8.1.0",
     "@tsconfig/node26": "^26.0.0",
