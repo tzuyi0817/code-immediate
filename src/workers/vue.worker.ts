@@ -233,7 +233,7 @@ function getTsLanguageServicePlugins(vueCompilerOptions: VueCompilerOptions) {
     const wrapped = postprocessLanguageService(
       ts,
       language,
-      preprocessLanguageService(languageService, () => language),
+      preprocessLanguageService(ts, languageService, () => language),
       vueCompilerOptions,
       asUri as any,
     );

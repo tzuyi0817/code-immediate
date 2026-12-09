@@ -11,5 +11,7 @@ export async function exportZip({ content, language }: ExportData, filename: str
 
   zip.file(`index.${suffix}`, content);
   const blob = await zip.generateAsync({ type: 'blob' });
-  saveAs(blob, `${filename || 'download'}.zip`, { autoBom: true });
+  const zipName = filename === '' ? 'download' : filename;
+
+  saveAs(blob, `${zipName}.zip`, { autoBom: true });
 }

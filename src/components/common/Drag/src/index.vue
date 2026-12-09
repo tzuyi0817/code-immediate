@@ -70,7 +70,7 @@ function calculateOffset(drag: string, offset: number) {
     title="drag"
     @mousedown="startDrag"
   >
-    <slot></slot>
+    <slot />
   </div>
 </template>
 

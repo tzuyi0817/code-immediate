@@ -63,10 +63,10 @@ export const useCodeContentStore = defineStore('code-content', {
     setCodeMap(map: CodeMap) {
       this.codeContent = { ...this.codeContent, ...map };
     },
-    setCodeContent<T extends CodeModel>({ type, code }: ContentAction<T>) {
+    setCodeContent<T extends CodeModel>({ type, code = '' }: ContentAction<T>) {
       const content = this.codeContent[type];
 
-      this.codeContent[type] = { ...content, content: code ?? '' };
+      this.codeContent[type] = { ...content, content: code };
     },
     setCodeLanguage<T extends CodeModel>({ type, language }: ContentAction<T>) {
       const content = this.codeContent[type];

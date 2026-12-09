@@ -1,7 +1,6 @@
+minimumReleaseAge: 0
+trustLockfile: true
 allowBuilds:
   esbuild: true
   msw: true
   vue-demi: true
-
-minimumReleaseAge: 0
-trustLockfile: true

@@ -20,6 +20,6 @@ defineProps<Props>();
       icon="fa-solid fa-spinner"
       class="mr-3 animate-spin"
     />
-    <slot></slot>
+    <slot />
   </button>
 </template>
