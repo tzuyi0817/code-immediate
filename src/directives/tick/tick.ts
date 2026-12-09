@@ -31,11 +31,13 @@ export function tick(event: PointerEvent, el: HTMLElement, options: ITickDirecti
 
       decrementTickCount(el);
 
-      if (getTickCount(el) === 0) {
-        deleteTickCount(el);
-
-        el.style.position = originalPositionValue;
+      if (getTickCount(el) !== 0) {
+        return;
       }
+
+      deleteTickCount(el);
+
+      el.style.position = originalPositionValue;
     }, 150);
   }
   function releaseTick(e?: PointerEvent) {

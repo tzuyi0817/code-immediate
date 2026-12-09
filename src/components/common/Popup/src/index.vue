@@ -96,7 +96,7 @@ onBeforeUnmount(() => {
           v-bind="$attrs"
         >
           <div class="popup-header">
-            <h3><slot name="header"></slot></h3>
+            <h3><slot name="header" /></h3>
 
             <font-awesome-icon
               icon="fa-solid fa-xmark"
@@ -112,7 +112,7 @@ onBeforeUnmount(() => {
             class="popup-content"
             v-bind="contentAttrs"
           >
-            <slot name="content"></slot>
+            <slot name="content" />
           </div>
         </div>
       </template>

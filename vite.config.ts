@@ -6,6 +6,8 @@ import { defineConfig } from 'vite';
 import { createHtmlPlugin } from 'vite-plugin-html';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
 
+const treeshake = { manualPureFunctions: ['console.log'] };
+
 export default defineConfig({
   base: './',
   plugins: [
@@ -44,12 +46,12 @@ export default defineConfig({
       'vscode-html-languageservice/lib/umd': 'vscode-html-languageservice/lib/esm',
     },
   },
-  esbuild: {
-    pure: ['console.log'],
-    drop: ['debugger'],
+  worker: {
+    rolldownOptions: { treeshake },
   },
   build: {
     rolldownOptions: {
+      treeshake,
       output: {
         chunkFileNames: 'chunks/[name]-[hash].js',
         assetFileNames: 'assets/[name].[hash].[ext]',
