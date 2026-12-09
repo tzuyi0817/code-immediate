@@ -261,11 +261,11 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(vitest@4.1.12)
       '@volar/jsdelivr':
-        specifier: 2.4.30
-        version: 2.4.30(typescript@6.0.3)
+        specifier: 2.4.28
+        version: 2.4.28
       '@volar/monaco':
-        specifier: 2.4.30
-        version: 2.4.30(typescript@6.0.3)
+        specifier: 2.4.28
+        version: 2.4.28(typescript@6.0.3)
       '@vue/language-core':
         specifier: 3.3.13
         version: 3.3.13
@@ -2110,14 +2110,11 @@ packages:
   '@vitest/utils@4.1.12':
     resolution: {integrity: sha512-Q3awXrwOfEV+qc3WmO5ONyE0yO7Q1gQ9/oyHxGLZ/pl7N3NO/ZztqQwKLuwMkV+CA1JYSIeO3gkHnRDIo4AVaA==}
 
-  '@volar/jsdelivr@2.4.30':
-    resolution: {integrity: sha512-Yd2TjAEDo+Gm0mAuu9sjj8/bkef2vGINcIuQb9HK8VIuC8oZppNxTmn6IlvV6U/sykA0LMzEpMMIOBpmL93oow==}
+  '@volar/jsdelivr@2.4.28':
+    resolution: {integrity: sha512-kxGJYuTqJhflXR99iLirmMUlTR2xrHwWCCOL9vu+UsfiToKO9RSGfB5H8Lh38HcK+nnkLAIvpjGmNpqiYYN2tw==}
 
   '@volar/language-core@2.4.28':
     resolution: {integrity: sha512-w4qhIJ8ZSitgLAkVay6AbcnC7gP3glYM3fYwKV3srj8m494E3xtrCv6E+bWviiK/8hs6e6t1ij1s2Endql7vzQ==}
-
-  '@volar/language-core@2.4.30':
-    resolution: {integrity: sha512-73fjwEV8wat6aOZ6U/y/hqtE30ocrIWECg67b0txGczOMNw+MffLmvJ5fnFfN9drVUEYZzLdaNo6VAy6G6avMw==}
 
   '@volar/language-service@2.4.28':
     resolution: {integrity: sha512-Rh/wYCZJrI5vCwMk9xyw/Z+MsWxlJY1rmMZPsxUoJKfzIRjS/NF1NmnuEcrMbEVGja00aVpCsInJfixQTMdvLw==}
@@ -2127,40 +2124,16 @@ packages:
       typescript:
         optional: true
 
-  '@volar/language-service@2.4.30':
-    resolution: {integrity: sha512-w/xDsASiqC71ggCOm7sTDXDNk/l72XEptodeRC68tgZ0e5QM4hM3zAqBGC7mBctvhrpYwKfMG+t9xcUo2hEFtA==}
-    peerDependencies:
-      typescript: <7
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@volar/monaco@2.4.30':
-    resolution: {integrity: sha512-cdN5iPxPCFdM6TE0d8fA+bvBRuWcsxRlSUn1DKEhQOOBMN+dFHeYxd1/pH20/H6As/b3JD0VKSliYRh9I0B1MA==}
-    peerDependencies:
-      typescript: <7
-    peerDependenciesMeta:
-      typescript:
-        optional: true
+  '@volar/monaco@2.4.28':
+    resolution: {integrity: sha512-gB7iYRodZouKFrj1x1C9gcacYr7ChgQ93oPDFRLGUFM7zjGb63Ft73MG5aTurGIh08Q6JWz3L8dkpt6Lxg3ovQ==}
 
   '@volar/source-map@2.4.28':
     resolution: {integrity: sha512-yX2BDBqJkRXfKw8my8VarTyjv48QwxdJtvRgUpNE5erCsgEUdI2DsLbpa+rOQVAJYshY99szEcRDmyHbF10ggQ==}
-
-  '@volar/source-map@2.4.30':
-    resolution: {integrity: sha512-zym1ob/KwDDyN+0jGVtxwbxJSRRnUvv5HspCtz3yEfVVdCG4/dzxJktMGPAgemqRuVs81O0o/y0q3qOUErR8kg==}
 
   '@volar/typescript@2.4.28':
     resolution: {integrity: sha512-Ja6yvWrbis2QtN4ClAKreeUZPVYMARDYZl9LMEv1iQ1QdepB6wn0jTRxA9MftYmYa4DQ4k/DaSZpFPUfxl8giw==}
     peerDependencies:
       typescript: '*'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@volar/typescript@2.4.30':
-    resolution: {integrity: sha512-/DgA5tgYFPfrLFuSjIMXMGHk1LQv2+P8eny6+BhGNzFJELWIW7UZlc56ZLIRFhLsPpMfIFxM8/HvOPBggrjTZg==}
-    peerDependencies:
-      typescript: <7
     peerDependenciesMeta:
       typescript:
         optional: true
@@ -7622,20 +7595,11 @@ snapshots:
       convert-source-map: 2.0.0
       tinyrainbow: 3.1.1
 
-  '@volar/jsdelivr@2.4.30(typescript@6.0.3)':
-    dependencies:
-      '@volar/language-service': 2.4.30(typescript@6.0.3)
-      vscode-uri: 3.2.0
-    transitivePeerDependencies:
-      - typescript
+  '@volar/jsdelivr@2.4.28': {}
 
   '@volar/language-core@2.4.28':
     dependencies:
       '@volar/source-map': 2.4.28
-
-  '@volar/language-core@2.4.30':
-    dependencies:
-      '@volar/source-map': 2.4.30
 
   '@volar/language-service@2.4.28(typescript@6.0.3)':
     dependencies:
@@ -7646,41 +7610,21 @@ snapshots:
     optionalDependencies:
       typescript: 6.0.3
 
-  '@volar/language-service@2.4.30(typescript@6.0.3)':
+  '@volar/monaco@2.4.28(typescript@6.0.3)':
     dependencies:
-      '@volar/language-core': 2.4.30
-      vscode-languageserver-protocol: 3.17.5
-      vscode-languageserver-textdocument: 1.0.12
-      vscode-uri: 3.2.0
-    optionalDependencies:
-      typescript: 6.0.3
-
-  '@volar/monaco@2.4.30(typescript@6.0.3)':
-    dependencies:
-      '@volar/language-service': 2.4.30(typescript@6.0.3)
-      '@volar/typescript': 2.4.30(typescript@6.0.3)
+      '@volar/language-service': 2.4.28(typescript@6.0.3)
+      '@volar/typescript': 2.4.28(typescript@6.0.3)
       monaco-languageserver-types: 0.4.0
       monaco-types: 0.1.1
       vscode-uri: 3.2.0
-    optionalDependencies:
-      typescript: 6.0.3
+    transitivePeerDependencies:
+      - typescript
 
   '@volar/source-map@2.4.28': {}
-
-  '@volar/source-map@2.4.30': {}
 
   '@volar/typescript@2.4.28(typescript@6.0.3)':
     dependencies:
       '@volar/language-core': 2.4.28
-      path-browserify: 1.0.1
-      vscode-uri: 3.2.0
-    optionalDependencies:
-      typescript: 6.0.3
-
-  '@volar/typescript@2.4.30(typescript@6.0.3)':
-    dependencies:
-      '@volar/language-core': 2.4.30
-      '@volar/language-service': 2.4.30(typescript@6.0.3)
       path-browserify: 1.0.1
       vscode-uri: 3.2.0
     optionalDependencies:

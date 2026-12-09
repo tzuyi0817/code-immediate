@@ -6,11 +6,12 @@ import { renderComponent } from '@/test-utils/render';
 import { sleep } from '@/utils/common';
 import { registerIcons } from '@/utils/register-icons';
 
+vi.mock('@/utils/export-zip', () => ({ exportZip: vi.fn() }));
+
 describe('home page EditorMenu Component', async () => {
   const formatText = 'Format Code';
 
   registerIcons();
-  vi.mock('@/utils/export-zip', () => ({ exportZip: vi.fn() }));
 
   it('renders the correct content', async () => {
     renderComponent(EditorMenu, {
