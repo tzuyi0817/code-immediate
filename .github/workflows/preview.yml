@@ -9,7 +9,6 @@ jobs:
     uses: tzuyi0817/workflows/.github/workflows/test.yml@v1
     with:
       test: pnpm test:unit
-      env-list: VITE_CDN_API_URL=${{ vars.VITE_CDN_API_URL }}
 
   deploy:
     needs: unit-test
