@@ -7,6 +7,10 @@ export default mergeConfig(
     test: {
       globals: true,
       environment: 'jsdom',
+      env: {
+        VITE_API_URL: 'http://localhost:3000',
+        VITE_CDN_API_URL: 'http://localhost:3000/libraries',
+      },
       pool: 'threads',
       include: ['src/**/*.test.ts'],
       setupFiles: ['./vitest.setup.ts'],
