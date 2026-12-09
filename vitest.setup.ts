@@ -2,7 +2,7 @@ import { cleanup } from '@testing-library/vue';
 import ResizeObserver from 'resize-observer-polyfill';
 import { mswServer } from '@/mocks/server';
 import { mockAnimation } from '@/test-utils/mocks/animation';
-import '@testing-library/jest-dom';
+import '@testing-library/jest-dom/vitest';
 import 'vitest-canvas-mock';
 
 beforeAll(() => mswServer.listen());
