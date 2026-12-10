@@ -203,6 +203,9 @@ importers:
       '@tanstack/vue-query':
         specifier: ^5.108.7
         version: 5.108.7(vue@3.5.47(typescript@6.0.3))
+      '@webcontainer/api':
+        specifier: ^1.6.4
+        version: 1.6.4
       axios:
         specifier: ^1.22.0
         version: 1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)
@@ -1948,6 +1951,9 @@ packages:
 
   '@vue/typescript-plugin@3.4.1':
     resolution: {integrity: sha512-uLsPuy2LGgtQ8An/ZWRE2UISGZSUIbE1PIO3kOe9yLCp9li5N+OWEa/Dib3fKj/FPKQZztaTYIZOhe9MA2rwqA==}
+
+  '@webcontainer/api@1.6.4':
+    resolution: {integrity: sha512-r9sHCXg1FcC1AMgppGwAc0vYWaQhqvg282cnsuPbJEzYnWifAdCVvg+8ngJUEHyHcomhJJp+/zuytite4ITHLw==}
 
   abbrev@2.0.0:
     resolution: {integrity: sha512-6/mh1E2u2YgEsCHdY0Yx5oW+61gZU+1vXaoiHHrpKeuRNNgFvS+/jrwHiQhB5apAf5oB7UB7E19ol2R2LKH8hQ==}
@@ -7208,6 +7214,8 @@ snapshots:
       vue-component-meta: 3.4.1(typescript@6.0.3)
     transitivePeerDependencies:
       - typescript
+
+  '@webcontainer/api@1.6.4': {}
 
   abbrev@2.0.0: {}
 
