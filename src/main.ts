@@ -9,6 +9,7 @@ import { queryClient } from './queries';
 import { createPinia } from './store';
 import { getTsConstructor } from './utils/cdn';
 import { loadParse } from './utils/load-parse';
+import { relayOAuthCallback } from './utils/oauth-relay';
 import './styles/index.css';
 
 const app = createApp(App);
@@ -20,9 +21,13 @@ app.use(fontAwesomeIconPlugin);
 app.use(directives);
 app.use(VueQueryPlugin, { queryClient });
 
-(async function init() {
+async function init() {
   loadParse('babel');
   getTsConstructor();
   await initMonacoEditor();
   app.mount('#app');
-})();
+}
+
+if (!relayOAuthCallback()) {
+  init();
+}

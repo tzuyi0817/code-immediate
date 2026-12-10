@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue';
+import GithubLoginPrototype from './components/GithubLoginPrototype/index.vue';
 import { useWebContainer, type WebContainerStatus } from './hooks/use-web-container';
 import { isWebContainerSupported } from './hooks/use-web-container/support';
 import { MINIMAL_VITE_PROJECT } from './template';
@@ -47,6 +48,8 @@ onMounted(() => {
     :data-lockfile="lockfile ? 'written' : 'pending'"
   >
     <h1 class="sr-only">Code Immediate Next</h1>
+
+    <github-login-prototype />
 
     <div
       v-if="!isSupported"
