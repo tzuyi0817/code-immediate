@@ -14,7 +14,7 @@ const treeshake = { manualPureFunctions: ['console.log'] };
  */
 function crossOriginIsolation(): Plugin {
   const isolate: Connect.NextHandleFunction = (req, res, next) => {
-    if (/^\/next(?:[/?]|$)/.test(req.url ?? '')) {
+    if (/^\/next(?:[/?]|$)/.test(req.originalUrl ?? req.url ?? '')) {
       res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
       res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
     }
