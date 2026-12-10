@@ -1,61 +1,21 @@
 import { WebContainer, type FileSystemTree } from '@webcontainer/api';
 import { createApp } from 'vue';
+import {
+  createFakeWebContainer,
+  FAKE_LOCKFILE,
+  FAKE_PREVIEW_URL,
+  type FakeProcessOptions,
+} from '@/test-utils/mocks/web-container';
 import { resetWebContainer } from './boot';
 import { useWebContainer } from '.';
 
 vi.mock('@webcontainer/api', () => ({ WebContainer: { boot: vi.fn() } }));
 
-type Listener = (...args: unknown[]) => void;
-
-interface FakeProcessOptions {
-  /** 行程輸出的文字片段 */
-  chunks?: string[];
-  /** 結束碼；傳入 Promise 可模擬持續執行中的行程（例如 dev server） */
-  exit?: number | Promise<number>;
-}
-
 const files: FileSystemTree = { 'package.json': { file: { contents: '{}' } } };
-const LOCKFILE = "lockfileVersion: '9.0'\n";
-const PREVIEW_URL = 'https://abc--5173--local.webcontainer.io';
-
-function createProcess({ chunks = [], exit = 0 }: FakeProcessOptions = {}) {
-  const output = new ReadableStream<string>({
-    start(controller) {
-      for (const chunk of chunks) controller.enqueue(chunk);
-      controller.close();
-    },
-  });
-
-  return { output, exit: Promise.resolve(exit) };
-}
-
-/** 以假的 WebContainer 取代真實實例：真實版本需要 cross-origin isolation 與 StackBlitz 的 CDN，jsdom 內無法開機 */
-function createContainer(processes: Record<string, FakeProcessOptions> = {}) {
-  const listeners = new Map<string, Listener>();
-  const container = {
-    on: vi.fn((event: string, listener: Listener) => {
-      listeners.set(event, listener);
-
-      return () => listeners.delete(event);
-    }),
-    mount: vi.fn(() => Promise.resolve()),
-    spawn: vi.fn((command: string, args: string[]) => {
-      return Promise.resolve(createProcess(processes[[command, ...args].join(' ')]));
-    }),
-    fs: { readFile: vi.fn(() => Promise.resolve(LOCKFILE)) },
-    teardown: vi.fn(),
-  };
-
-  function emit(event: string, ...args: unknown[]) {
-    listeners.get(event)?.(...args);
-  }
-
-  return { container, emit };
-}
 
 /** dev server 不會自己結束，預設讓它的 exit 永遠 pending */
 function setup(processes: Record<string, FakeProcessOptions> = {}) {
-  const fake = createContainer({ 'pnpm dev': { exit: new Promise<number>(() => {}) }, ...processes });
+  const fake = createFakeWebContainer({ 'pnpm dev': { exit: new Promise<number>(() => {}) }, ...processes });
 
   vi.mocked(WebContainer.boot).mockResolvedValue(fake.container as unknown as WebContainer);
 
@@ -109,10 +69,10 @@ describe('useWebContainer', () => {
     const { start, emit, status, previewUrl } = setup();
 
     await start();
-    emit('server-ready', 5173, PREVIEW_URL);
+    emit('server-ready', 5173, FAKE_PREVIEW_URL);
 
     expect(status.value).toBe('ready');
-    expect(previewUrl.value).toBe(PREVIEW_URL);
+    expect(previewUrl.value).toBe(FAKE_PREVIEW_URL);
   });
 
   it('安裝完成後，讀回 pnpm 寫出的 lockfile', async () => {
@@ -121,7 +81,7 @@ describe('useWebContainer', () => {
     await start();
 
     expect(container.fs.readFile).toHaveBeenCalledExactlyOnceWith('pnpm-lock.yaml', 'utf8');
-    expect(lockfile.value).toBe(LOCKFILE);
+    expect(lockfile.value).toBe(FAKE_LOCKFILE);
   });
 
   it('收集安裝與 dev server 的輸出', async () => {
@@ -203,9 +163,36 @@ describe('useWebContainer', () => {
 
     await start();
     app.unmount();
-    emit('server-ready', 5173, PREVIEW_URL);
+    emit('server-ready', 5173, FAKE_PREVIEW_URL);
 
     await vi.waitFor(() => expect(container.teardown).toHaveBeenCalledTimes(1));
     expect(status.value).toBe('starting');
+  });
+
+  it('上一個實例還在開機時就卸載並重新掛載，會等它關閉後才開下一個', async () => {
+    const first = setup();
+
+    vi.mocked(WebContainer.boot).mockImplementationOnce(() => {
+      return new Promise(resolve => {
+        setTimeout(() => resolve(first.container as unknown as WebContainer), 0);
+      });
+    });
+    first.start();
+    await vi.waitFor(() => expect(WebContainer.boot).toHaveBeenCalledTimes(1));
+    first.app.unmount();
+
+    const second = setup();
+    const restarted = second.start();
+
+    await Promise.resolve();
+    expect(WebContainer.boot).toHaveBeenCalledTimes(1);
+
+    await restarted;
+
+    expect(WebContainer.boot).toHaveBeenCalledTimes(2);
+    expect(first.container.teardown.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(WebContainer.boot).mock.invocationCallOrder[1],
+    );
+    expect(second.status.value).toBe('starting');
   });
 });

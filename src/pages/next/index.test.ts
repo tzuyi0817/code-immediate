@@ -1,0 +1,74 @@
+import userEvent from '@testing-library/user-event';
+import { screen } from '@testing-library/vue';
+import { WebContainer } from '@webcontainer/api';
+import { createFakeWebContainer, FAKE_PREVIEW_URL, type FakeProcessOptions } from '@/test-utils/mocks/web-container';
+import { renderComponent } from '@/test-utils/render';
+import { resetWebContainer } from './hooks/use-web-container/boot';
+import NextPage from './index.vue';
+
+vi.mock('@webcontainer/api', () => ({ WebContainer: { boot: vi.fn() } }));
+
+interface SetupOptions {
+  /** 文件是否處於 cross-origin isolation（jsdom 預設沒有這個全域） */
+  isolated?: boolean;
+  processes?: Record<string, FakeProcessOptions>;
+}
+
+function setup({ isolated = true, processes }: SetupOptions = {}) {
+  const fake = createFakeWebContainer({ 'pnpm dev': { exit: new Promise<number>(() => {}) }, ...processes });
+
+  vi.stubGlobal('crossOriginIsolated', isolated);
+  vi.mocked(WebContainer.boot).mockResolvedValue(fake.container as unknown as WebContainer);
+
+  return { ...fake, ...renderComponent(NextPage), user: userEvent.setup() };
+}
+
+describe('Next page', () => {
+  afterEach(() => {
+    resetWebContainer();
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it('進入頁面後自動開機，dev server 啟動前顯示目前進度', async () => {
+    setup();
+
+    expect(await screen.findByText('Starting dev server…')).toBeInTheDocument();
+    expect(screen.queryByTitle('Preview')).not.toBeInTheDocument();
+  });
+
+  it('安裝期間顯示最新一段輸出', async () => {
+    setup({ processes: { 'pnpm install': { chunks: ['Packages: +12\n'], exit: new Promise<number>(() => {}) } } });
+
+    expect(await screen.findByText('Installing dependencies…')).toBeInTheDocument();
+    expect(await screen.findByText('Packages: +12')).toBeInTheDocument();
+  });
+
+  it('dev server 就緒後，以 iframe 顯示預覽網址', async () => {
+    const { emit } = setup();
+
+    await screen.findByText('Starting dev server…');
+    emit('server-ready', 5173, FAKE_PREVIEW_URL);
+
+    expect(await screen.findByTitle('Preview')).toHaveAttribute('src', FAKE_PREVIEW_URL);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('瀏覽器不支援時顯示提示，且不嘗試開機', () => {
+    setup({ isolated: false });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('This browser cannot run the preview');
+    expect(WebContainer.boot).not.toHaveBeenCalled();
+    expect(screen.queryByTitle('Preview')).not.toBeInTheDocument();
+  });
+
+  it('失敗時顯示錯誤訊息，按下 Retry 後重新開機', async () => {
+    const { user } = setup({ processes: { 'pnpm install': { exit: 1 } } });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('pnpm install');
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(WebContainer.boot).toHaveBeenCalledTimes(2);
+  });
+});

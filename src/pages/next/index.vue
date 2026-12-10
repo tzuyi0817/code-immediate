@@ -1,5 +1,30 @@
 <script setup lang="ts">
-import { onMounted } from 'vue';
+import { computed, onMounted } from 'vue';
+import { useWebContainer, type WebContainerStatus } from './hooks/use-web-container';
+import { isWebContainerSupported } from './hooks/use-web-container/support';
+import { MINIMAL_VITE_PROJECT } from './template';
+
+const STATUS_LABELS: Record<WebContainerStatus, string> = {
+  idle: 'Waiting to start…',
+  booting: 'Booting WebContainer…',
+  mounting: 'Writing project files…',
+  installing: 'Installing dependencies…',
+  starting: 'Starting dev server…',
+  ready: 'Ready',
+  error: 'Failed to start',
+};
+const ESCAPE = String.fromCodePoint(27);
+/** 終端機控制序列（顏色、游標移動）；原型只顯示純文字進度，正式的終端機在第三期 */
+const ANSI_PATTERN = new RegExp(String.raw`${ESCAPE}\[[\d;?]*[a-z]`, 'gi');
+
+const isSupported = isWebContainerSupported();
+const { status, previewUrl, error, output, start } = useWebContainer({ files: MINIMAL_VITE_PROJECT });
+
+const latestOutput = computed(() => {
+  const lines = output.value.map(chunk => chunk.replaceAll(ANSI_PATTERN, '').trim());
+
+  return lines.findLast(Boolean) ?? '';
+});
 
 function closeInitLoading() {
   const loadingBox = document.querySelector('#init-loading');
@@ -9,11 +34,66 @@ function closeInitLoading() {
   loadingBox.style.display = 'none';
 }
 
-onMounted(closeInitLoading);
+onMounted(() => {
+  closeInitLoading();
+
+  if (isSupported) start();
+});
 </script>
 
 <template>
-  <main class="flex h-screen items-center justify-center bg-black text-white">
-    <h1>Code Immediate Next</h1>
+  <main class="flex h-screen flex-col bg-black text-white">
+    <h1 class="sr-only">Code Immediate Next</h1>
+
+    <div
+      v-if="!isSupported"
+      role="alert"
+      class="m-auto max-w-md p-6 text-center"
+    >
+      <p class="text-lg font-bold">This browser cannot run the preview.</p>
+      <p class="mt-2 text-sm text-gray-400">
+        The preview runs on WebContainer, which needs a cross-origin isolated page. Please open this page in a recent
+        version of Chrome or Edge.
+      </p>
+    </div>
+
+    <div
+      v-else-if="status === 'error'"
+      role="alert"
+      class="m-auto max-w-md p-6 text-center"
+    >
+      <p class="text-lg font-bold">{{ STATUS_LABELS.error }}</p>
+      <p class="mt-2 text-sm wrap-break-word text-gray-400">{{ error?.message }}</p>
+      <button
+        type="button"
+        class="mt-4 rounded bg-white px-4 py-1 text-black"
+        @click="start"
+      >
+        Retry
+      </button>
+    </div>
+
+    <iframe
+      v-else-if="previewUrl"
+      :src="previewUrl"
+      title="Preview"
+      data-testid="preview-frame"
+      allow="cross-origin-isolated"
+      class="w-full flex-1 border-0 bg-white"
+    ></iframe>
+
+    <div
+      v-else
+      role="status"
+      class="m-auto max-w-md p-6 text-center"
+    >
+      <p
+        class="text-lg font-bold"
+        data-testid="boot-status"
+      >
+        {{ STATUS_LABELS[status] }}
+      </p>
+      <p class="mt-2 h-5 truncate font-mono text-sm text-gray-400">{{ latestOutput }}</p>
+    </div>
   </main>
 </template>
