@@ -58,6 +58,8 @@ Then, you can use the following commands:
 - `pnpm dev`: Run in development mode
 - `pnpm build`: Build for production
 - `pnpm preview`: Run a local server to preview the production build
+- `pnpm test:unit`: Run unit tests
+- `pnpm test:e2e`: Run end-to-end smoke tests with Playwright (Chromium)
 
 ## Built-in frontend framework
 
@@ -88,6 +90,14 @@ In the case of `script type="module"` (e.g., `Vue3 SFC` or `SolidJs`), it will b
 import moment from 'https://cdn.jsdelivr.net/npm/moment/+esm';
 ```
 
+## WebContainer (experimental)
+
+The next version of the editor is being built under the `/next` route. It runs a real Node.js project in the browser using the [WebContainer API](https://webcontainers.io) by StackBlitz: the project files are mounted into a WebContainer, dependencies are installed with `pnpm`, and the preview shows the Vite dev server running inside it.
+
+- WebContainer needs a cross-origin isolated page, so `/next` is served with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: credentialless`.
+- It is fully supported in Chromium-based browsers. Other browsers show a notice instead of the preview.
+- Code Immediate is a non-commercial open source project. See the [WebContainer API documentation](https://webcontainers.io/guides/introduction) for its terms of use.
+
 ## Support Languages
 
 | Category | Language                                            |
@@ -103,7 +113,8 @@ import moment from 'https://cdn.jsdelivr.net/npm/moment/+esm';
 - Code editor: `monaco editor`
 - File load: `loadjs`
 - ZIP Handling: `jszip` and `file-saver`
-- Test: `vitest`, `@testing-library` and `msw`
+- In-browser runtime (experimental): `@webcontainer/api`
+- Test: `vitest`, `@testing-library`, `msw` and `playwright`
 
 ## License
 
