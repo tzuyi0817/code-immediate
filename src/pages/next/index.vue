@@ -18,7 +18,7 @@ const ESCAPE = String.fromCodePoint(27);
 const ANSI_PATTERN = new RegExp(String.raw`${ESCAPE}\[[\d;?]*[a-z]`, 'gi');
 
 const isSupported = isWebContainerSupported();
-const { status, previewUrl, error, output, start } = useWebContainer({ files: MINIMAL_VITE_PROJECT });
+const { status, previewUrl, error, output, lockfile, start } = useWebContainer({ files: MINIMAL_VITE_PROJECT });
 
 const latestOutput = computed(() => {
   const lines = output.value.map(chunk => chunk.replaceAll(ANSI_PATTERN, '').trim());
@@ -42,7 +42,10 @@ onMounted(() => {
 </script>
 
 <template>
-  <main class="flex h-screen flex-col bg-black text-white">
+  <main
+    class="flex h-screen flex-col bg-black text-white"
+    :data-lockfile="lockfile ? 'written' : 'pending'"
+  >
     <h1 class="sr-only">Code Immediate Next</h1>
 
     <div

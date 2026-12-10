@@ -10,6 +10,16 @@ jobs:
     with:
       test: pnpm test:unit
 
+  # 冒煙測試會真的開機 WebContainer，依賴 StackBlitz CDN 與 npm registry；
+  # 外部服務不穩時不該卡住部署，因此不列入 deploy 的 needs。
+  e2e-test:
+    uses: tzuyi0817/workflows/.github/workflows/test.yml@v1
+    with:
+      install-other-deps: pnpm exec playwright install --with-deps chromium
+      test: pnpm test:e2e
+      artifact-path: artifacts
+      artifact-name: playwright-artifacts
+
   deploy:
     needs: unit-test
     uses: tzuyi0817/workflows/.github/workflows/deploy-vercel.yml@v1
