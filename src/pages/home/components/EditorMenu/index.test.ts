@@ -82,11 +82,16 @@ describe('home page EditorMenu Component', async () => {
   });
 
   it('embed local file', async () => {
+    const openFilePicker = vi.spyOn(HTMLInputElement.prototype, 'click');
+
     renderComponent(EditorMenu, {
       props: { model: 'HTML' },
     });
 
     await userEvent.click(screen.getByRole('button', { name: /fa-angle-down/i }));
     await userEvent.click(screen.getByText('Embed Local File'));
+
+    expect(openFilePicker).toHaveBeenCalledTimes(1);
+    openFilePicker.mockRestore();
   });
 });
