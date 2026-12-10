@@ -16,6 +16,7 @@ export default [
       '**/src/constants/language-configuration',
       'script/vscodeThemes/themes.jsonc',
       'public/**/*',
+      'artifacts/**/*',
       '**/axios.d.ts',
     ],
   },

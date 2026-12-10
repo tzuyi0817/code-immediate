@@ -18,6 +18,7 @@
     "lint": "eslint --fix .",
     "typecheck": "vue-tsc --build --force",
     "test:unit": "vitest --coverage",
+    "test:e2e": "playwright test -c tests",
     "preview": "vite preview",
     "prepare": "husky"
   },
@@ -28,6 +29,7 @@
     "@fortawesome/free-solid-svg-icons": "^7.3.1",
     "@fortawesome/vue-fontawesome": "^3.3.3",
     "@tanstack/vue-query": "^5.108.7",
+    "@webcontainer/api": "^1.6.4",
     "axios": "^1.22.0",
     "file-saver": "^2.0.5",
     "jszip": "^3.10.2",
@@ -49,6 +51,7 @@
   },
   "devDependencies": {
     "@component-hook/eslint-plugin": "^1.10.0",
+    "@playwright/test": "^1.65.2",
     "@shikijs/monaco": "4.6.1",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/jest-dom": "^8.0.0",

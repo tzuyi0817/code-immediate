@@ -39,6 +39,8 @@ describe('AppFooter/Console component', () => {
 
     await userEvent.type(commandLine, 'console.log(123)');
     await userEvent.keyboard('{enter}{/enter}');
+
+    expect(commandLine).toHaveValue('');
   });
 
   describe('receive message', () => {
