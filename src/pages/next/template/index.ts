@@ -1,3 +1,4 @@
+import { devDependencies } from '../../../../package.json' with { type: 'json' };
 import type { FileSystemTree } from '@webcontainer/api';
 
 const PACKAGE_JSON = {
@@ -10,7 +11,7 @@ const PACKAGE_JSON = {
     build: 'vite build',
   },
   devDependencies: {
-    vite: '^7.3.8',
+    vite: devDependencies.vite,
   },
 };
 
