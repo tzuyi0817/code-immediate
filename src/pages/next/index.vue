@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue';
+import { useProjectStore } from '@/store';
+import { toFileSystemTree } from '@/utils/file-system-tree';
 import GithubLoginPrototype from './components/GithubLoginPrototype/index.vue';
 import { useWebContainer, type WebContainerStatus } from './hooks/use-web-container';
 import { isWebContainerSupported } from './hooks/use-web-container/support';
-import { MINIMAL_VITE_PROJECT } from './template';
+import { createTemplateEntries, DEFAULT_PROJECT_TEMPLATE } from './template';
 
 const STATUS_LABELS: Record<WebContainerStatus, string> = {
   idle: 'Waiting to start…',
@@ -19,7 +21,10 @@ const ESCAPE = String.fromCodePoint(27);
 const ANSI_PATTERN = new RegExp(String.raw`${ESCAPE}\[[\d;?]*[a-z]`, 'gi');
 
 const isSupported = isWebContainerSupported();
-const { status, previewUrl, error, output, lockfile, start } = useWebContainer({ files: MINIMAL_VITE_PROJECT });
+const projectStore = useProjectStore();
+const { status, previewUrl, error, output, lockfile, start } = useWebContainer({
+  files: () => toFileSystemTree(projectStore.files, projectStore.folders),
+});
 
 const latestOutput = computed(() => {
   const lines = output.value.map(chunk => chunk.replaceAll(ANSI_PATTERN, '').trim());
@@ -37,6 +42,10 @@ function closeInitLoading() {
 
 onMounted(() => {
   closeInitLoading();
+
+  if (projectStore.files.length === 0) {
+    projectStore.setProject(createTemplateEntries(DEFAULT_PROJECT_TEMPLATE));
+  }
 
   if (isSupported) start();
 });

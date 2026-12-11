@@ -1,5 +1,5 @@
 import { WebContainer, type FileSystemTree } from '@webcontainer/api';
-import { createApp } from 'vue';
+import { createApp, type MaybeRefOrGetter } from 'vue';
 import {
   createFakeWebContainer,
   FAKE_LOCKFILE,
@@ -14,7 +14,7 @@ vi.mock('@webcontainer/api', () => ({ WebContainer: { boot: vi.fn() } }));
 const files: FileSystemTree = { 'package.json': { file: { contents: '{}' } } };
 
 /** dev server 不會自己結束，預設讓它的 exit 永遠 pending */
-function setup(processes: Record<string, FakeProcessOptions> = {}) {
+function setup(processes: Record<string, FakeProcessOptions> = {}, source: MaybeRefOrGetter<FileSystemTree> = files) {
   const fake = createFakeWebContainer({ 'pnpm dev': { exit: new Promise<number>(() => {}) }, ...processes });
 
   vi.mocked(WebContainer.boot).mockResolvedValue(fake.container as unknown as WebContainer);
@@ -23,7 +23,7 @@ function setup(processes: Record<string, FakeProcessOptions> = {}) {
 
   const app = createApp({
     setup() {
-      composable = useWebContainer({ files });
+      composable = useWebContainer({ files: source });
 
       return () => null;
     },
@@ -48,6 +48,16 @@ describe('useWebContainer', () => {
     expect(status.value).toBe('idle');
     expect(previewUrl.value).toBeNull();
     expect(WebContainer.boot).not.toHaveBeenCalled();
+  });
+
+  it('檔案以 getter 提供時，在 start 當下才取值', async () => {
+    let current: FileSystemTree = { 'old.js': { file: { contents: '' } } };
+    const { start, container } = setup({}, () => current);
+
+    current = { 'new.js': { file: { contents: '' } } };
+    await start();
+
+    expect(container.mount).toHaveBeenCalledExactlyOnceWith({ 'new.js': { file: { contents: '' } } });
   });
 
   it('依序開機、寫入檔案、以 pnpm 安裝並啟動 dev server', async () => {

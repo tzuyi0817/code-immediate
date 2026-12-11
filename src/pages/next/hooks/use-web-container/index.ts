@@ -1,12 +1,12 @@
-import { onUnmounted, ref } from 'vue';
+import { onUnmounted, ref, toValue, type MaybeRefOrGetter } from 'vue';
 import { bootWebContainer, resetWebContainer } from './boot';
 import type { FileSystemTree, WebContainer } from '@webcontainer/api';
 
 export type WebContainerStatus = 'idle' | 'booting' | 'mounting' | 'installing' | 'starting' | 'ready' | 'error';
 
 interface UseWebContainerOptions {
-  /** 開機後要寫入工作目錄的專案檔案 */
-  files: FileSystemTree;
+  /** 開機後要寫入工作目錄的專案檔案；每次 start 時才取值，重新開機會拿到當下的內容 */
+  files: MaybeRefOrGetter<FileSystemTree>;
 }
 
 const LOCKFILE_PATH = 'pnpm-lock.yaml';
@@ -90,7 +90,7 @@ export function useWebContainer({ files }: UseWebContainerOptions) {
       });
 
       status.value = 'mounting';
-      guard(await instance.mount(files));
+      guard(await instance.mount(toValue(files)));
 
       status.value = 'installing';
       const install = guard(await run(instance, isCurrent, ['install']));

@@ -1,6 +1,7 @@
 import userEvent from '@testing-library/user-event';
 import { screen } from '@testing-library/vue';
 import { WebContainer } from '@webcontainer/api';
+import { useProjectStore } from '@/store';
 import { createFakeWebContainer, FAKE_PREVIEW_URL, type FakeProcessOptions } from '@/test-utils/mocks/web-container';
 import { renderComponent } from '@/test-utils/render';
 import { resetWebContainer } from './hooks/use-web-container/boot';
@@ -20,11 +21,12 @@ function setup({ isolated = true, processes }: SetupOptions = {}) {
   vi.stubGlobal('crossOriginIsolated', isolated);
   vi.mocked(WebContainer.boot).mockResolvedValue(fake.container as unknown as WebContainer);
 
-  return { ...fake, ...renderComponent(NextPage), user: userEvent.setup() };
+  return { ...fake, ...renderComponent(NextPage), webContainer: fake.container, user: userEvent.setup() };
 }
 
 describe('Next page', () => {
   afterEach(() => {
+    useProjectStore().setProject({ files: [], folders: [] });
     resetWebContainer();
     vi.unstubAllGlobals();
     vi.clearAllMocks();
@@ -35,6 +37,33 @@ describe('Next page', () => {
 
     expect(await screen.findByText('Starting dev server…')).toBeInTheDocument();
     expect(screen.queryByTitle('Preview')).not.toBeInTheDocument();
+  });
+
+  it('專案為空時載入預設的 ES6 樣板，並把它寫入 WebContainer', async () => {
+    const { webContainer } = setup();
+
+    await screen.findByText('Starting dev server…');
+
+    expect(useProjectStore().files.map(file => file.path)).toContain('src/counter.js');
+    expect(webContainer.mount).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        'package.json': { file: { contents: expect.stringContaining('"dev": "vite"') } },
+        src: { directory: expect.objectContaining({ 'main.js': expect.anything(), 'counter.js': expect.anything() }) },
+      }),
+    );
+  });
+
+  it('已有專案內容時沿用，不以樣板覆蓋', async () => {
+    useProjectStore().setProject({ files: [{ path: 'package.json', content: '{}' }], folders: ['src'] });
+
+    const { webContainer } = setup();
+
+    await screen.findByText('Starting dev server…');
+
+    expect(webContainer.mount).toHaveBeenCalledExactlyOnceWith({
+      'package.json': { file: { contents: '{}' } },
+      src: { directory: {} },
+    });
   });
 
   it('安裝期間顯示最新一段輸出', async () => {
