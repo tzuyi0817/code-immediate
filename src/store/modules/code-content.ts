@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia';
+import { computed, ref } from 'vue';
 import { DEFAULT_TEMPLATE_MAP, TEMPLATE_MAP } from '@/constants/template';
 import { getCode } from '@/services/http';
 import { deepClone } from '@/utils/common';
@@ -6,17 +7,7 @@ import { loadParseSources } from '@/utils/load-parse';
 import { useFlagStore } from './flag';
 import type { CodeModel, CodeTemplate, CodeTemplateMap, Languages } from '@/types/code-content';
 
-interface CodeContentStore {
-  codeContent: CodeTemplateMap;
-  codeTemplate: CodeTemplate;
-  codeId: string;
-  codeTitle: string;
-  currentModel: CodeModel;
-  offsetCodeWrap: string;
-  previewWidth: string;
-}
-
-type CodeMap = Partial<typeof defaultState.codeContent>;
+type CodeMap = Partial<CodeTemplateMap>;
 
 interface ContentAction<T> {
   type: T;
@@ -25,79 +16,82 @@ interface ContentAction<T> {
   resources?: string[];
 }
 
-const defaultState: CodeContentStore = {
-  codeContent: {
-    HTML: {
-      language: 'HTML',
-      content: '',
-    },
-    CSS: {
-      language: 'CSS',
-      content: '',
-      resources: [],
-    },
-    JS: {
-      language: 'JavaScript',
-      content: '',
-      resources: [],
-    },
-    VUE: {
-      language: 'Vue',
-      content: '',
-    },
+const DEFAULT_CODE_CONTENT: CodeTemplateMap = {
+  HTML: {
+    language: 'HTML',
+    content: '',
   },
-  codeTemplate: 'ES6',
-  codeId: '',
-  codeTitle: '',
-  currentModel: 'HTML',
-  offsetCodeWrap: '45vw',
-  previewWidth: '55vw',
+  CSS: {
+    language: 'CSS',
+    content: '',
+    resources: [],
+  },
+  JS: {
+    language: 'JavaScript',
+    content: '',
+    resources: [],
+  },
+  VUE: {
+    language: 'Vue',
+    content: '',
+  },
 };
 
-export const useCodeContentStore = defineStore('code-content', {
-  state: () => deepClone(defaultState),
-  getters: {
-    isSFC: state => state.codeTemplate === 'VueSFC',
-  },
-  actions: {
-    setCodeMap(map: CodeMap) {
-      this.codeContent = { ...this.codeContent, ...map };
-    },
-    setCodeContent<T extends CodeModel>({ type, code = '' }: ContentAction<T>) {
-      const content = this.codeContent[type];
+export const useCodeContentStore = defineStore(
+  'code-content',
+  () => {
+    const codeContent = ref<CodeTemplateMap>(deepClone(DEFAULT_CODE_CONTENT));
+    const codeTemplate = ref<CodeTemplate>('ES6');
+    const codeId = ref('');
+    const codeTitle = ref('');
+    const currentModel = ref<CodeModel>('HTML');
+    const offsetCodeWrap = ref('45vw');
+    const previewWidth = ref('55vw');
 
-      this.codeContent[type] = { ...content, content: code };
-    },
-    setCodeLanguage<T extends CodeModel>({ type, language }: ContentAction<T>) {
-      const content = this.codeContent[type];
+    const isSFC = computed(() => codeTemplate.value === 'VueSFC');
 
-      this.codeContent[type] = { ...content, language: language ?? defaultState.codeContent[type].language };
-    },
-    setCodeResource<T extends CodeModel>({ type, resources }: ContentAction<T>) {
-      const content = this.codeContent[type];
+    function setCodeMap(map: CodeMap) {
+      codeContent.value = { ...codeContent.value, ...map };
+    }
 
-      this.codeContent[type] = { ...content, resources: resources ?? [] };
-    },
-    setCodeTemplate(template: CodeTemplate) {
-      this.codeTemplate = template;
-    },
-    setTemplateMap() {
+    function setCodeContent<T extends CodeModel>({ type, code = '' }: ContentAction<T>) {
+      codeContent.value = { ...codeContent.value, [type]: { ...codeContent.value[type], content: code } };
+    }
+
+    function setCodeLanguage<T extends CodeModel>({ type, language }: ContentAction<T>) {
+      const nextLanguage = language ?? DEFAULT_CODE_CONTENT[type].language;
+
+      codeContent.value = { ...codeContent.value, [type]: { ...codeContent.value[type], language: nextLanguage } };
+    }
+
+    function setCodeResource<T extends CodeModel>({ type, resources }: ContentAction<T>) {
+      codeContent.value = { ...codeContent.value, [type]: { ...codeContent.value[type], resources: resources ?? [] } };
+    }
+
+    function setCodeTemplate(template: CodeTemplate) {
+      codeTemplate.value = template;
+    }
+
+    function setTemplateMap() {
       const defaultTemplateMap = deepClone(DEFAULT_TEMPLATE_MAP);
 
       Object.assign(TEMPLATE_MAP, defaultTemplateMap);
-      TEMPLATE_MAP[this.codeTemplate] = this.codeContent;
-    },
-    setCodeId(id: string) {
-      this.codeId = id;
-    },
-    setCodeTitle(title: string) {
-      this.codeTitle = title;
-    },
-    async setCode(id: string) {
+      TEMPLATE_MAP[codeTemplate.value] = codeContent.value;
+    }
+
+    function setCodeId(id: string) {
+      codeId.value = id;
+    }
+
+    function setCodeTitle(title: string) {
+      codeTitle.value = title;
+    }
+
+    async function setCode(id: string) {
       const { setCodeLoading } = useFlagStore();
 
       setCodeLoading(true);
-      this.setCodeId(id);
+      setCodeId(id);
 
       try {
         const { resultMap } = await getCode(id);
@@ -106,20 +100,42 @@ export const useCodeContentStore = defineStore('code-content', {
           return;
         }
 
-        const { title, HTML, CSS, JS, VUE, codeTemplate } = resultMap.code;
+        const { title, HTML, CSS, JS, VUE, codeTemplate: template } = resultMap.code;
 
         await loadParseSources({ HTML, CSS, JS });
-        this.setCodeMap({ HTML, CSS, JS, VUE });
-        this.setCodeTemplate(codeTemplate);
-        this.setCodeTitle(title);
-        this.setTemplateMap();
+        setCodeMap({ HTML, CSS, JS, VUE });
+        setCodeTemplate(template);
+        setCodeTitle(title);
+        setTemplateMap();
       } finally {
         setCodeLoading(false);
       }
+    }
+
+    return {
+      codeContent,
+      codeTemplate,
+      codeId,
+      codeTitle,
+      currentModel,
+      offsetCodeWrap,
+      previewWidth,
+      isSFC,
+      setCodeMap,
+      setCodeContent,
+      setCodeLanguage,
+      setCodeResource,
+      setCodeTemplate,
+      setTemplateMap,
+      setCodeId,
+      setCodeTitle,
+      setCode,
+    };
+  },
+  {
+    persist: {
+      storage: localStorage,
+      pick: ['codeContent', 'codeTemplate', 'codeTitle', 'currentModel', 'offsetCodeWrap', 'previewWidth'],
     },
   },
-  persist: {
-    storage: localStorage,
-    pick: ['codeContent', 'codeTemplate', 'codeTitle', 'currentModel', 'offsetCodeWrap', 'previewWidth'],
-  },
-});
+);
