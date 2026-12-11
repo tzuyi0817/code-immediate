@@ -53,6 +53,13 @@ describe('Next page', () => {
     );
   });
 
+  it('以檔案樹列出專案內容；瀏覽器不支援預覽時也一樣', async () => {
+    setup({ isolated: false });
+
+    expect(await screen.findByRole('treeitem', { name: 'counter.js' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: 'package.json' })).toBeInTheDocument();
+  });
+
   it('已有專案內容時沿用，不以樣板覆蓋', async () => {
     useProjectStore().setProject({ files: [{ path: 'package.json', content: '{}' }], folders: ['src'] });
 

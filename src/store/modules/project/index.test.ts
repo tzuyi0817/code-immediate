@@ -71,6 +71,64 @@ describe('project store', () => {
     expect(store.folders).toEqual(['src']);
   });
 
+  describe('active file', () => {
+    it('has no active file until one is selected', () => {
+      const store = setup();
+
+      expect(store.activePath).toBeNull();
+
+      store.setActivePath('src/main.ts');
+
+      expect(store.activePath).toBe('src/main.ts');
+    });
+
+    it('ignores paths that are not files', () => {
+      const store = setup();
+
+      store.setActivePath('src');
+      store.setActivePath('missing.ts');
+
+      expect(store.activePath).toBeNull();
+    });
+
+    it('follows the active file when it or its folder is renamed', () => {
+      const store = setup();
+
+      store.setActivePath('src/main.ts');
+      store.renameEntry('src/main.ts', 'src/entry.ts');
+
+      expect(store.activePath).toBe('src/entry.ts');
+
+      store.renameEntry('src', './app/');
+
+      expect(store.activePath).toBe('app/entry.ts');
+    });
+
+    it('clears the active file when it is deleted or the project is replaced', () => {
+      const store = setup();
+
+      store.setActivePath('src/main.ts');
+      store.deleteEntry('src');
+
+      expect(store.activePath).toBeNull();
+
+      store.setActivePath('index.html');
+      store.setProject({ files: [{ path: 'README.md', content: '' }], folders: [] });
+
+      expect(store.activePath).toBeNull();
+    });
+
+    it('keeps the active file when another entry changes', () => {
+      const store = setup();
+
+      store.setActivePath('index.html');
+      store.deleteEntry('src/main.ts');
+      store.updateFileContent('index.html', 'next');
+
+      expect(store.activePath).toBe('index.html');
+    });
+  });
+
   it('returns the error and leaves the project untouched when an operation fails', () => {
     const store = setup();
 

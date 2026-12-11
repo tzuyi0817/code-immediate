@@ -2,6 +2,7 @@
 import { computed, onMounted } from 'vue';
 import { useProjectStore } from '@/store';
 import { toFileSystemTree } from '@/utils/file-system-tree';
+import FileTree from './components/FileTree/index.vue';
 import GithubLoginPrototype from './components/GithubLoginPrototype/index.vue';
 import { useWebContainer, type WebContainerStatus } from './hooks/use-web-container';
 import { isWebContainerSupported } from './hooks/use-web-container/support';
@@ -60,55 +61,64 @@ onMounted(() => {
 
     <github-login-prototype />
 
-    <div
-      v-if="!isSupported"
-      role="alert"
-      class="m-auto max-w-md p-6 text-center"
-    >
-      <p class="text-lg font-bold">This browser cannot run the preview.</p>
-      <p class="mt-2 text-sm text-gray-400">
-        The preview runs on WebContainer, which needs a cross-origin isolated page. Please open this page in a recent
-        version of Chrome or Edge.
-      </p>
-    </div>
+    <div class="flex min-h-0 flex-1">
+      <file-tree class="w-60 shrink-0" />
 
-    <div
-      v-else-if="status === 'error'"
-      role="alert"
-      class="m-auto max-w-md p-6 text-center"
-    >
-      <p class="text-lg font-bold">{{ STATUS_LABELS.error }}</p>
-      <p class="mt-2 text-sm wrap-break-word text-gray-400">{{ error?.message }}</p>
-      <button
-        type="button"
-        class="mt-4 rounded bg-white px-4 py-1 text-black"
-        @click="start"
+      <section
+        aria-label="Preview"
+        class="flex min-w-0 flex-1 flex-col"
       >
-        Retry
-      </button>
-    </div>
+        <div
+          v-if="!isSupported"
+          role="alert"
+          class="m-auto max-w-md p-6 text-center"
+        >
+          <p class="text-lg font-bold">This browser cannot run the preview.</p>
+          <p class="mt-2 text-sm text-gray-400">
+            The preview runs on WebContainer, which needs a cross-origin isolated page. Please open this page in a
+            recent version of Chrome or Edge.
+          </p>
+        </div>
 
-    <iframe
-      v-else-if="previewUrl"
-      :src="previewUrl"
-      title="Preview"
-      data-testid="preview-frame"
-      allow="cross-origin-isolated"
-      class="w-full flex-1 border-0 bg-white"
-    ></iframe>
+        <div
+          v-else-if="status === 'error'"
+          role="alert"
+          class="m-auto max-w-md p-6 text-center"
+        >
+          <p class="text-lg font-bold">{{ STATUS_LABELS.error }}</p>
+          <p class="mt-2 text-sm wrap-break-word text-gray-400">{{ error?.message }}</p>
+          <button
+            type="button"
+            class="mt-4 rounded bg-white px-4 py-1 text-black"
+            @click="start"
+          >
+            Retry
+          </button>
+        </div>
 
-    <div
-      v-else
-      role="status"
-      class="m-auto max-w-md p-6 text-center"
-    >
-      <p
-        class="text-lg font-bold"
-        data-testid="boot-status"
-      >
-        {{ STATUS_LABELS[status] }}
-      </p>
-      <p class="mt-2 h-5 truncate font-mono text-sm text-gray-400">{{ latestOutput }}</p>
+        <iframe
+          v-else-if="previewUrl"
+          :src="previewUrl"
+          title="Preview"
+          data-testid="preview-frame"
+          allow="cross-origin-isolated"
+          class="w-full flex-1 border-0 bg-white"
+        ></iframe>
+
+        <div
+          v-else
+          role="status"
+          class="m-auto max-w-md p-6 text-center"
+        >
+          <p
+            class="text-lg font-bold"
+            data-testid="boot-status"
+          >
+            {{ STATUS_LABELS[status] }}
+          </p>
+          <p class="mt-2 h-5 truncate font-mono text-sm text-gray-400">{{ latestOutput }}</p>
+        </div>
+      </section>
     </div>
   </main>
 </template>

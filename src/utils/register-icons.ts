@@ -1,6 +1,16 @@
 import { library } from '@fortawesome/fontawesome-svg-core';
-import { faCentos, faGithub } from '@fortawesome/free-brands-svg-icons';
-import { faEye } from '@fortawesome/free-regular-svg-icons';
+import {
+  faCentos,
+  faCss3Alt,
+  faGithub,
+  faHtml5,
+  faJs,
+  faMarkdown,
+  faNpm,
+  faReact,
+  faVuejs,
+} from '@fortawesome/free-brands-svg-icons';
+import { faEye, faFile } from '@fortawesome/free-regular-svg-icons';
 import {
   faAngleDown,
   faAngleLeft,
@@ -12,8 +22,12 @@ import {
   faCaretDown,
   faCheck,
   faCloudArrowUp,
+  faCode,
   faEllipsis,
   faFileCirclePlus,
+  faFolder,
+  faFolderOpen,
+  faFolderPlus,
   faGear,
   faMagnifyingGlass,
   faPenFancy,
@@ -37,6 +51,7 @@ export function registerIcons() {
     faCloudArrowUp,
     faSheetPlastic,
     faFileCirclePlus,
+    faFolderPlus,
     faAngleLeft,
     faAnglesLeft,
     faAngleRight,
@@ -49,5 +64,16 @@ export function registerIcons() {
     faShare,
     faCaretDown,
     faEllipsis,
+    faCode,
+    faFolder,
+    faFolderOpen,
+    faFile,
+    faCss3Alt,
+    faHtml5,
+    faJs,
+    faMarkdown,
+    faNpm,
+    faReact,
+    faVuejs,
   );
 }
