@@ -68,7 +68,7 @@ describe('useProjectSync', () => {
     vi.useRealTimers();
   });
 
-  it('provides the current project as the tree to mount', () => {
+  it('把目前的專案提供為要掛載的檔案樹', () => {
     const { takeSnapshot } = setup();
 
     expect(takeSnapshot()).toEqual({
@@ -77,7 +77,7 @@ describe('useProjectSync', () => {
     });
   });
 
-  it('writes an edited file after the debounce delay, once for a burst of edits', async () => {
+  it('在 debounce 延遲後寫入編輯過的檔案，連續編輯只寫一次', async () => {
     const { store, fs, attach } = setup();
 
     await attach();
@@ -95,7 +95,7 @@ describe('useProjectSync', () => {
     expect(fs.writeFile).toHaveBeenCalledExactlyOnceWith('src/main.ts', 'ab');
   });
 
-  it('creates folders, writes new files and removes deleted ones', async () => {
+  it('建立資料夾、寫入新檔案並移除被刪除的檔案', async () => {
     const { store, fs, attach } = setup();
 
     await attach();
@@ -109,7 +109,7 @@ describe('useProjectSync', () => {
     expect(fs.mkdir.mock.invocationCallOrder[0]).toBeLessThan(fs.writeFile.mock.invocationCallOrder[0] ?? 0);
   });
 
-  it('does nothing while no file system is attached, then catches up when one is', async () => {
+  it('還沒接上檔案系統時不動作，接上後補齊變更', async () => {
     const { store, fs, takeSnapshot, connect } = setup();
 
     takeSnapshot();
@@ -123,7 +123,7 @@ describe('useProjectSync', () => {
     expect(fs.writeFile).toHaveBeenCalledExactlyOnceWith('src/main.ts', 'edited while booting');
   });
 
-  it('does not write anything that the mounted snapshot already contains', async () => {
+  it('已掛載的快照裡已有的內容不會再寫一次', async () => {
     const { fs, attach } = setup();
 
     await attach();
@@ -134,7 +134,7 @@ describe('useProjectSync', () => {
     expect(fs.rm).not.toHaveBeenCalled();
   });
 
-  it('reports a failed write and retries it with the next change', async () => {
+  it('回報寫入失敗，並在下一次變更時重試', async () => {
     const { store, fs, attach, error } = setup();
 
     await attach();
@@ -212,7 +212,7 @@ describe('useProjectSync', () => {
     expect(fs.writeFile).toHaveBeenCalledExactlyOnceWith('src/main.ts', 'edited');
   });
 
-  it('stops syncing after unmount', async () => {
+  it('卸載後停止同步', async () => {
     const { store, fs, attach, app } = setup();
 
     await attach();

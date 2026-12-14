@@ -24,7 +24,7 @@ function mockResolve(resolved: Record<string, string | null>) {
 }
 
 describe('pinDependencyVersions', () => {
-  it('resolves a semver range to the exact version it currently points at', async () => {
+  it('把 semver 範圍解析成目前對應的確切版本', async () => {
     mockResolve({ 'solid-js@^1': '1.9.9', '@types/react@^19.2.0': '19.2.7' });
 
     expect(await pinDependencyVersions({ 'solid-js': '^1', '@types/react': '^19.2.0' })).toEqual({
@@ -33,7 +33,7 @@ describe('pinDependencyVersions', () => {
     });
   });
 
-  it('keeps exact versions as they are without asking the CDN', async () => {
+  it('確切版本維持原樣，不詢問 CDN', async () => {
     const requested = mockResolve({});
 
     expect(await pinDependencyVersions({ rxjs: '7.8.1', vue: '3.6.0-beta.2' })).toEqual({
@@ -43,7 +43,7 @@ describe('pinDependencyVersions', () => {
     expect(requested).toEqual([]);
   });
 
-  it('leaves out packages that cannot be resolved, so they fall back to the latest version', async () => {
+  it('略過無法解析的套件，讓它們退回最新版本', async () => {
     mockResolve({ 'vue@latest': '3.5.30', 'nothing@^1': null });
 
     expect(
@@ -56,7 +56,7 @@ describe('pinDependencyVersions', () => {
     ).toEqual({ vue: '3.5.30' });
   });
 
-  it('leaves out a package when the request itself fails', async () => {
+  it('請求本身失敗時略過該套件', async () => {
     mswServer.use(http.get(RESOLVE_URL, () => HttpResponse.error()));
 
     expect(await pinDependencyVersions({ vue: '^3', rxjs: '7.8.1' })).toEqual({ rxjs: '7.8.1' });

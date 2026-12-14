@@ -25,7 +25,7 @@ function itemNames() {
 }
 
 describe('FileTree', () => {
-  it('lists folders before files, nested under their parents', () => {
+  it('資料夾排在檔案之前，並巢狀顯示在上層資料夾之下', () => {
     setup();
 
     expect(itemNames()).toEqual(['public', 'src', 'components', 'Foo.vue', 'main.ts', 'index.html']);
@@ -34,7 +34,7 @@ describe('FileTree', () => {
     ).toBeInTheDocument();
   });
 
-  it('marks the clicked file as selected', async () => {
+  it('把被點擊的檔案標示為已選取', async () => {
     const { store, user } = setup();
 
     await user.click(screen.getByRole('button', { name: 'main.ts' }));
@@ -44,7 +44,7 @@ describe('FileTree', () => {
     expect(screen.getByRole('treeitem', { name: 'index.html' })).toHaveAttribute('aria-selected', 'false');
   });
 
-  it('collapses and expands a folder', async () => {
+  it('收合與展開資料夾', async () => {
     const { user } = setup();
     const src = screen.getByRole('treeitem', { name: 'src' });
 
@@ -60,7 +60,7 @@ describe('FileTree', () => {
     expect(screen.getByRole('treeitem', { name: 'main.ts' })).toBeInTheDocument();
   });
 
-  it('creates a file at the root, including missing folders, and opens it', async () => {
+  it('在根目錄新增檔案，一併建立缺少的資料夾並開啟該檔案', async () => {
     const { store, user } = setup();
 
     await user.click(screen.getByRole('button', { name: 'New file' }));
@@ -72,7 +72,7 @@ describe('FileTree', () => {
     await waitFor(() => expect(screen.queryByRole('textbox')).not.toBeInTheDocument());
   });
 
-  it('creates a file inside a folder, expanding it first', async () => {
+  it('在資料夾內新增檔案時，先展開該資料夾', async () => {
     const { store, user } = setup();
 
     await user.click(screen.getByRole('button', { name: 'components' }));
@@ -83,7 +83,7 @@ describe('FileTree', () => {
     expect(screen.getByRole('treeitem', { name: 'Bar.vue' })).toBeInTheDocument();
   });
 
-  it('creates an empty folder', async () => {
+  it('新增空資料夾', async () => {
     const { store, user } = setup();
 
     await user.click(screen.getByRole('button', { name: 'New folder in src' }));
@@ -93,7 +93,7 @@ describe('FileTree', () => {
     expect(screen.getByRole('treeitem', { name: 'assets' })).toBeInTheDocument();
   });
 
-  it('shows why a name is rejected and keeps the input open', async () => {
+  it('名稱不被接受時顯示原因，輸入框維持開啟', async () => {
     const { store, user } = setup();
 
     await user.click(screen.getByRole('button', { name: 'New file' }));
@@ -104,7 +104,7 @@ describe('FileTree', () => {
     expect(store.files).toHaveLength(3);
   });
 
-  it('cancels with Escape without changing the project', async () => {
+  it('按 Escape 取消，專案不變', async () => {
     const { store, user } = setup();
 
     await user.click(screen.getByRole('button', { name: 'New folder' }));
@@ -114,7 +114,7 @@ describe('FileTree', () => {
     expect(store.folders).toEqual(['public']);
   });
 
-  it('renames a file, starting from its current name', async () => {
+  it('檔案改名時，以目前的名稱為起點', async () => {
     const { store, user } = setup();
 
     await user.click(screen.getByRole('button', { name: 'Rename main.ts' }));
@@ -130,7 +130,7 @@ describe('FileTree', () => {
     expect(screen.getByRole('treeitem', { name: 'entry.ts' })).toBeInTheDocument();
   });
 
-  it('renames a folder together with its files', async () => {
+  it('資料夾改名時，連同裡面的檔案一起改', async () => {
     const { store, user } = setup();
 
     await user.click(screen.getByRole('button', { name: 'Rename src' }));
@@ -140,7 +140,7 @@ describe('FileTree', () => {
     expect(store.files.map(file => file.path)).toEqual(['index.html', 'app/main.ts', 'app/components/Foo.vue']);
   });
 
-  it('deletes only after confirming', async () => {
+  it('確認後才刪除', async () => {
     const { store, user } = setup();
 
     await user.click(screen.getByRole('button', { name: 'Delete src' }));

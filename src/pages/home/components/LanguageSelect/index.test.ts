@@ -13,13 +13,13 @@ vi.mock('@/utils/load-parse', () => {
   };
 });
 
-describe('home page LanguageSelect component', () => {
+describe('首頁 LanguageSelect 元件', () => {
   const languageMap = HTML_LANGUAGE_MAP;
   const languages = Object.keys(HTML_LANGUAGE_MAP);
 
   registerIcons();
 
-  it('renders the correct content', () => {
+  it('顯示正確的內容', () => {
     renderComponent(LanguageSelect, {
       props: { languageMap, model: 'HTML' },
     });
@@ -28,7 +28,7 @@ describe('home page LanguageSelect component', () => {
     expect(screen.getByText(languages[0])).toBeInTheDocument();
   });
 
-  it('change language select', async () => {
+  it('切換語言選項', async () => {
     const codeContentStore = useCodeContentStore();
     const selectLanguage = languages[1];
 

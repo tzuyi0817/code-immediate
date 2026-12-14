@@ -8,11 +8,11 @@ function outline(nodes: readonly ProjectTreeNode[], depth = 0): string[] {
 }
 
 describe('buildProjectTree', () => {
-  it('returns no nodes for an empty project', () => {
+  it('空專案不回傳任何節點', () => {
     expect(buildProjectTree({ files: [], folders: [] })).toEqual([]);
   });
 
-  it('derives folders from file paths, with folders before files and names in order', () => {
+  it('由檔案路徑推導資料夾，資料夾排在檔案之前，名稱依序排列', () => {
     const tree = buildProjectTree({
       files: [
         { path: 'package.json', content: '' },
@@ -35,7 +35,7 @@ describe('buildProjectTree', () => {
     ]);
   });
 
-  it('includes empty folders and their ancestors', () => {
+  it('包含空資料夾與它們的上層資料夾', () => {
     const tree = buildProjectTree({
       files: [{ path: 'src/main.ts', content: '' }],
       folders: ['public', 'src/assets/images'],
@@ -44,7 +44,7 @@ describe('buildProjectTree', () => {
     expect(outline(tree)).toEqual(['public/', 'src/', '  assets/', '    images/', '  main.ts']);
   });
 
-  it('gives every node its full path', () => {
+  it('每個節點都帶有完整路徑', () => {
     const [src] = buildProjectTree({ files: [{ path: 'src/components/Foo.vue', content: '' }], folders: [] });
 
     expect(src).toMatchObject({ path: 'src', kind: 'folder' });

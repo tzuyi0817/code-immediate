@@ -23,7 +23,7 @@ function setup(openPaths: string[] = ['src/main.ts', 'index.html']) {
 }
 
 describe('EditorTabs', () => {
-  it('shows one tab per open file in opening order and marks the active one', () => {
+  it('依開啟順序為每個開啟的檔案顯示一個分頁，並標示作用中的分頁', () => {
     setup();
 
     const tabs = screen.getAllByRole('tab');
@@ -33,13 +33,13 @@ describe('EditorTabs', () => {
     expect(screen.getByRole('tab', { name: 'index.html' })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('renders nothing to select when no file is open', () => {
+  it('沒有開啟的檔案時不顯示可選的分頁', () => {
     setup([]);
 
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();
   });
 
-  it('switches to the clicked tab', async () => {
+  it('切換到被點擊的分頁', async () => {
     const { store, user } = setup();
 
     await user.click(screen.getByRole('tab', { name: 'main.ts' }));
@@ -48,7 +48,7 @@ describe('EditorTabs', () => {
     expect(screen.getByRole('tab', { name: 'main.ts' })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('closes a tab from its close button', async () => {
+  it('以分頁上的關閉按鈕關閉分頁', async () => {
     const { store, user } = setup();
 
     await user.click(screen.getByRole('button', { name: 'Close index.html' }));
@@ -58,7 +58,7 @@ describe('EditorTabs', () => {
     expect(screen.queryByRole('tab', { name: 'index.html' })).not.toBeInTheDocument();
   });
 
-  it('adds the folder to tabs that share a file name', () => {
+  it('檔名相同的分頁會加上資料夾名稱', () => {
     setup(['src/index.ts', 'src/utils/index.ts', 'src/main.ts']);
 
     expect(screen.getByRole('tab', { name: 'index.ts src' })).toBeInTheDocument();

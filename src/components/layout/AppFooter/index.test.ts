@@ -4,17 +4,17 @@ import { AppFooter } from '@/components/layout';
 import { renderComponent } from '@/test-utils/render';
 import { registerIcons } from '@/utils/register-icons';
 
-describe('AppFooter Component', () => {
+describe('AppFooter 元件', () => {
   const props = { previewWidth: '33.3vw' };
 
   registerIcons();
 
-  it('renders the correct content', () => {
+  it('顯示正確的內容', () => {
     renderComponent(AppFooter, { props });
     expect(screen.getByRole('button', { name: /console/i })).toBeInTheDocument();
   });
 
-  it('toggle console', async () => {
+  it('切換 console 的顯示', async () => {
     renderComponent(AppFooter, { props });
 
     await userEvent.click(screen.getByRole('button', { name: /console/i }));

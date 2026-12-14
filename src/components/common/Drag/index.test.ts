@@ -3,14 +3,14 @@ import { Drag } from '@/components/common';
 import { useFlagStore } from '@/store';
 import { renderComponent } from '@/test-utils/render';
 
-describe('Drag component', () => {
-  it('renders the correct content', () => {
+describe('Drag 元件', () => {
+  it('顯示正確的內容', () => {
     renderComponent(Drag, { props: { direction: 'x' } });
 
     expect(screen.getByTitle('drag')).toBeInTheDocument();
   });
 
-  it('drag col type c next', async () => {
+  it('水平拖曳，typeC 為 next', async () => {
     renderComponent(Drag, {
       props: {
         direction: 'x',
@@ -30,7 +30,7 @@ describe('Drag component', () => {
     expect(flagStore.isStartDrag).toBeFalsy();
   });
 
-  it('drag col type c previous', async () => {
+  it('水平拖曳，typeC 為 previous', async () => {
     renderComponent(Drag, {
       props: {
         direction: 'x',
@@ -50,7 +50,7 @@ describe('Drag component', () => {
     expect(flagStore.isStartDrag).toBeFalsy();
   });
 
-  it('drag col', async () => {
+  it('水平拖曳', async () => {
     renderComponent(Drag, {
       props: {
         direction: 'x',
@@ -69,7 +69,7 @@ describe('Drag component', () => {
     expect(flagStore.isStartDrag).toBeFalsy();
   });
 
-  it('drag row', async () => {
+  it('垂直拖曳', async () => {
     renderComponent(Drag, {
       props: {
         direction: 'y',

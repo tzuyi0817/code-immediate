@@ -5,7 +5,7 @@ import Console from '@/components/layout/AppFooter/src/Console.vue';
 import { renderComponent } from '@/test-utils/render';
 import { registerIcons } from '@/utils/register-icons';
 
-describe('AppFooter/Console component', () => {
+describe('AppFooter/Console 元件', () => {
   const renderOptions = {
     props: { isShowConsole: true, previewWidth: '66.7vw' },
   };
@@ -21,7 +21,7 @@ describe('AppFooter/Console component', () => {
 
   registerIcons();
 
-  it('renders the correct content', () => {
+  it('顯示正確的內容', () => {
     renderComponent(Console, renderOptions);
 
     expect(screen.getByText('Console')).toBeInTheDocument();
@@ -31,7 +31,7 @@ describe('AppFooter/Console component', () => {
     expect(screen.getByRole('textbox')).toBeInTheDocument();
   });
 
-  it('implement command', async () => {
+  it('執行輸入的指令', async () => {
     renderComponent(Console, renderOptions);
     renderComponent(Preview);
 
@@ -43,22 +43,22 @@ describe('AppFooter/Console component', () => {
     expect(commandLine).toHaveValue('');
   });
 
-  describe('receive message', () => {
-    it('echo message', async () => {
+  describe('接收訊息', () => {
+    it('echo 訊息', async () => {
       renderComponent(Console, renderOptions);
 
       await sendMessage('echo', 'echo');
       expect(await screen.findByText('echo')).toBeInTheDocument();
     });
 
-    it('log message', async () => {
+    it('log 訊息', async () => {
       renderComponent(Console, renderOptions);
 
       await sendMessage('log', '<span class="number">123456789</span>');
       expect(await screen.findByText('123456789')).toBeInTheDocument();
     });
 
-    it('warn message', async () => {
+    it('warn 訊息', async () => {
       renderComponent(Console, renderOptions);
 
       const message = 'receive warn message';
@@ -68,7 +68,7 @@ describe('AppFooter/Console component', () => {
       expect(screen.getByRole('alert')).toHaveClass('warn');
     });
 
-    it('error message', async () => {
+    it('error 訊息', async () => {
       renderComponent(Console, renderOptions);
 
       const message = 'receive error message';
@@ -78,7 +78,7 @@ describe('AppFooter/Console component', () => {
       expect(screen.getAllByRole('alert')[1]).toHaveClass('error');
     });
 
-    it('another type message', async () => {
+    it('其他類型的訊息', async () => {
       renderComponent(Console, renderOptions);
 
       const message = 'another message';
@@ -87,7 +87,7 @@ describe('AppFooter/Console component', () => {
       expect(await screen.findByText(message)).toBeInTheDocument();
     });
 
-    it('no message for type', async () => {
+    it('沒有類型的訊息不顯示', async () => {
       renderComponent(Console, renderOptions);
 
       const message = 'no message';
@@ -97,7 +97,7 @@ describe('AppFooter/Console component', () => {
     });
   });
 
-  it('clear console message', async () => {
+  it('清除 console 訊息', async () => {
     renderComponent(Console, renderOptions);
 
     const message = 'echo-message';

@@ -5,12 +5,12 @@ import { renderComponent } from '@/test-utils/render';
 import { sleep } from '@/utils/common';
 import { registerIcons } from '@/utils/register-icons';
 
-describe('AppFooter/LoadingStatus Component', () => {
+describe('AppFooter/LoadingStatus 元件', () => {
   const flagStore = useFlagStore();
 
   registerIcons();
 
-  it('render the loading content', async () => {
+  it('顯示載入中的內容', async () => {
     const content = 'testing loading';
 
     renderComponent(LoadingStatus);
@@ -19,7 +19,7 @@ describe('AppFooter/LoadingStatus Component', () => {
     expect(screen.getByRole('img', { name: 'fa-spinner' })).toBeInTheDocument();
   });
 
-  it('renders this tick content and disappear automatically after 1 second', async () => {
+  it('顯示完成的內容，1 秒後自動消失', async () => {
     const content = 'testing tick content';
 
     renderComponent(LoadingStatus);
@@ -32,7 +32,7 @@ describe('AppFooter/LoadingStatus Component', () => {
     expect(screen.queryByRole('img', { name: 'fa-check' })).toBeNull();
   });
 
-  it('renders the error content', async () => {
+  it('顯示錯誤的內容', async () => {
     const content = 'testing error';
 
     renderComponent(LoadingStatus);

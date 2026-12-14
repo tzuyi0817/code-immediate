@@ -75,7 +75,7 @@ describe('useProjectEditor', async () => {
     app?.unmount();
   });
 
-  it('registers a model for every project file up front, so files can resolve each other', () => {
+  it('一開始就為專案的每個檔案註冊 model，檔案之間才能互相解析', () => {
     start();
 
     const paths = monaco.editor.getModels().map(model => model.uri.path);
@@ -87,7 +87,7 @@ describe('useProjectEditor', async () => {
     ]);
   });
 
-  it('registers a model for a file added later', async () => {
+  it('為之後新增的檔案註冊 model', async () => {
     const { store } = start();
 
     store.createFile('src/utils/sum.ts', 'export const sum = 1;');
@@ -99,13 +99,13 @@ describe('useProjectEditor', async () => {
     expect(model?.getLanguageId()).toBe('typescript');
   });
 
-  it('shows no model until a file is opened', () => {
+  it('開啟檔案前不顯示任何 model', () => {
     const { getModel } = start();
 
     expect(getModel()).toBeNull();
   });
 
-  it('opens the active file in a model whose URI and language follow its path', async () => {
+  it('以 URI 與語言都依路徑決定的 model 開啟作用中的檔案', async () => {
     const { store, getModel } = start();
 
     store.setActivePath('src/main.ts');
@@ -116,7 +116,7 @@ describe('useProjectEditor', async () => {
     expect(getModel()?.getValue()).toBe('const answer = 42;');
   });
 
-  it('writes edits back to the project', async () => {
+  it('把編輯內容寫回專案', async () => {
     const { store, getModel } = start();
 
     store.setActivePath('src/main.ts');
@@ -126,7 +126,7 @@ describe('useProjectEditor', async () => {
     expect(store.files.find(file => file.path === 'src/main.ts')?.content).toBe('const answer = 43;');
   });
 
-  it('switches models on the same editor and keeps each file’s model', async () => {
+  it('在同一個編輯器切換 model，並保留每個檔案的 model', async () => {
     const { store, getModel } = start();
 
     store.setActivePath('src/main.ts');
@@ -146,7 +146,7 @@ describe('useProjectEditor', async () => {
     expect(getModel()).toBe(mainModel);
   });
 
-  it('picks up content changed outside the editor', async () => {
+  it('反映在編輯器之外變更的內容', async () => {
     const { store, getModel } = start();
 
     store.setActivePath('index.html');
@@ -157,7 +157,7 @@ describe('useProjectEditor', async () => {
     expect(getModel()?.getValue()).toBe('<main></main>');
   });
 
-  it('follows a renamed file with a model at the new path', async () => {
+  it('檔案改名後，改用新路徑的 model', async () => {
     const { store, getModel } = start();
 
     store.setActivePath('src/main.ts');
@@ -174,7 +174,7 @@ describe('useProjectEditor', async () => {
     expect(getModel()?.getValue()).toBe('const answer = 42;');
   });
 
-  it('disposes the model of a deleted file and clears the editor', async () => {
+  it('釋放被刪除檔案的 model 並清空編輯器', async () => {
     const { store, getModel } = start();
 
     store.setActivePath('src/main.ts');
@@ -189,7 +189,7 @@ describe('useProjectEditor', async () => {
     expect(getModel()).toBeNull();
   });
 
-  it('opens the target file when a jump leads to another file', async () => {
+  it('跳轉到另一個檔案時開啟目標檔案', async () => {
     const { store, getModel, getEditor, openEditor } = start();
     const target = monaco.Uri.file('/src/main.ts');
 
@@ -206,7 +206,7 @@ describe('useProjectEditor', async () => {
     expect(getEditor()?.getPosition()).toMatchObject({ lineNumber: 1, column: 7 });
   });
 
-  it('declines to open a file that is not part of the project', async () => {
+  it('不開啟不屬於專案的檔案', async () => {
     const { store, openEditor } = start();
 
     store.setActivePath('index.html');
@@ -216,7 +216,7 @@ describe('useProjectEditor', async () => {
     expect(store.activePath).toBe('index.html');
   });
 
-  it('disposes the editor and every model when unmounted', async () => {
+  it('卸載時釋放編輯器與所有 model', async () => {
     const { store, getModel, app: mounted } = start();
 
     store.setActivePath('src/main.ts');

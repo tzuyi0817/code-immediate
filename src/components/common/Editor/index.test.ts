@@ -7,18 +7,18 @@ import { useCodeContentStore, useFlagStore } from '@/store';
 import { renderComponent } from '@/test-utils/render';
 import { registerIcons } from '@/utils/register-icons';
 
-describe('Editor component', async () => {
+describe('Editor 元件', async () => {
   registerIcons();
   await setupTestEnvironmentLanguage();
 
-  it('renders the editor', async () => {
+  it('顯示編輯器', async () => {
     renderComponent(Editor, { props: { model: 'HTML' } });
 
     expect(screen.getByLabelText(/code-editor/)).toBeInTheDocument();
     expect(screen.getByLabelText(/code-editor/).dataset.modeId).toMatch('html');
   });
 
-  it('change to markdown language', async () => {
+  it('切換成 markdown 語言', async () => {
     const codeContentStore = useCodeContentStore();
 
     renderComponent(Editor, { props: { model: 'HTML' } });
@@ -28,12 +28,12 @@ describe('Editor component', async () => {
     codeContentStore.setCodeTemplate('Vue');
   });
 
-  it('render vue template editor', async () => {
+  it('顯示 Vue 模板的編輯器', async () => {
     renderComponent(Editor, { props: { model: 'VUE' } });
     expect(screen.getByLabelText(/code-editor/).dataset.modeId).toMatch('vue');
   });
 
-  it('formatter editor', async () => {
+  it('格式化編輯器內容', async () => {
     const flagStore = useFlagStore();
 
     renderComponent(Editor, { props: { model: 'VUE' } });
@@ -44,7 +44,7 @@ describe('Editor component', async () => {
     expect(await screen.findByText('Code formatter finished')).toBeInTheDocument();
   });
 
-  it('create new project', async () => {
+  it('建立新專案', async () => {
     const flagStore = useFlagStore();
 
     renderComponent(Editor, { props: { model: 'VUE' } });
@@ -55,7 +55,7 @@ describe('Editor component', async () => {
     expect(await screen.findByText('Create new project finished')).toBeInTheDocument();
   });
 
-  it('embed file', async () => {
+  it('嵌入檔案', async () => {
     const flagStore = useFlagStore();
 
     renderComponent(Editor, { props: { model: 'VUE' } });

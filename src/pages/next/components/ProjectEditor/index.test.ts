@@ -17,13 +17,13 @@ function setup() {
 describe('ProjectEditor', async () => {
   await setupTestEnvironmentLanguage();
 
-  it('asks to pick a file while nothing is open', () => {
+  it('沒有開啟的檔案時，提示選擇檔案', () => {
     setup();
 
     expect(screen.getByText('Select a file to start editing.')).toBeInTheDocument();
   });
 
-  it('shows the active file in the editor, in the language of its extension', async () => {
+  it('在編輯器顯示作用中的檔案，語言依副檔名決定', async () => {
     const { store } = setup();
 
     store.setActivePath('src/App.vue');

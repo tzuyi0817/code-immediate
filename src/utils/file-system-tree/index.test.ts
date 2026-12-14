@@ -1,11 +1,11 @@
 import { toFileSystemTree } from '.';
 
 describe('toFileSystemTree', () => {
-  it('returns an empty tree for an empty project', () => {
+  it('空專案回傳空的樹', () => {
     expect(toFileSystemTree([])).toEqual({});
   });
 
-  it('nests files under the folders derived from their paths', () => {
+  it('把檔案巢狀放在由路徑推導出的資料夾之下', () => {
     const tree = toFileSystemTree([
       { path: 'index.html', content: '<div></div>' },
       { path: 'src/main.ts', content: 'main' },
@@ -29,7 +29,7 @@ describe('toFileSystemTree', () => {
     });
   });
 
-  it('includes empty folders', () => {
+  it('包含空資料夾', () => {
     const tree = toFileSystemTree([{ path: 'src/main.ts', content: '' }], ['public', 'src/assets/images']);
 
     expect(tree).toEqual({

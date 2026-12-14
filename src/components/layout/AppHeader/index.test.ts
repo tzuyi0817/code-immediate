@@ -6,10 +6,10 @@ import { mockLogin } from '@/test-utils/mocks/user';
 import { renderComponent } from '@/test-utils/render';
 import { registerIcons } from '@/utils/register-icons';
 
-describe('AppHeader Component', () => {
+describe('AppHeader 元件', () => {
   registerIcons();
 
-  it('renders the correct content', () => {
+  it('顯示正確的內容', () => {
     renderComponent(AppHeader);
 
     expect(screen.getByText(DEFAULT_TITLE)).toBeInTheDocument();
@@ -19,8 +19,8 @@ describe('AppHeader Component', () => {
     expect(screen.getByRole('img', { name: /fa-cloud-arrow-up/i })).toBeInTheDocument();
   });
 
-  describe('project title', () => {
-    it('edit project title', async () => {
+  describe('專案標題', () => {
+    it('編輯專案標題', async () => {
       renderComponent(AppHeader);
 
       const pen = screen.getByRole('img', { name: /fa-pen-fancy/i });
@@ -33,7 +33,7 @@ describe('AppHeader Component', () => {
       expect(screen.getByText(value)).toBeInTheDocument();
     });
 
-    it('edit empty value to display default title', async () => {
+    it('改成空值時顯示預設標題', async () => {
       renderComponent(AppHeader);
 
       const pen = screen.getByRole('img', { name: /fa-pen-fancy/i });
@@ -46,7 +46,7 @@ describe('AppHeader Component', () => {
     });
   });
 
-  it('show user account when logging in', () => {
+  it('登入時顯示使用者帳號', () => {
     mockLogin();
     renderComponent(AppHeader);
     expect(screen.getByText('root')).toBeInTheDocument();

@@ -11,49 +11,49 @@ describe('normalizePath', () => {
     [String.raw`src\components\Foo.vue`, 'src/components/Foo.vue'],
     ['', ''],
     ['/', ''],
-  ])('normalizes %j to %j', (input, expected) => {
+  ])('把 %j 正規化為 %j', (input, expected) => {
     expect(normalizePath(input)).toBe(expected);
   });
 });
 
 describe('isValidPath', () => {
   it.each(['index.html', 'src/main.ts', 'src/components/Foo.vue', '.gitignore', 'src/my file.ts', 'a.b.c.ts'])(
-    'accepts %j',
+    '接受 %j',
     path => {
       expect(isValidPath(path)).toBe(true);
     },
   );
 
   it.each([
-    ['empty path', ''],
-    ['parent segment', 'src/../main.ts'],
-    ['current segment', 'src/./main.ts'],
-    ['leading slash', '/src/main.ts'],
-    ['trailing slash', 'src/'],
-    ['empty segment', 'src//main.ts'],
-    ['reserved character', 'src/ma:in.ts'],
-    ['wildcard', 'src/*.ts'],
-    ['control character', 'src/ma\nin.ts'],
-    ['node_modules at root', 'node_modules/vue/index.js'],
-    ['nested node_modules', 'src/node_modules'],
-    ['segment with surrounding space', 'src/ main.ts'],
-  ])('rejects %s', (_label, path) => {
+    ['空路徑', ''],
+    ['上層目錄區段', 'src/../main.ts'],
+    ['目前目錄區段', 'src/./main.ts'],
+    ['開頭的斜線', '/src/main.ts'],
+    ['結尾的斜線', 'src/'],
+    ['空區段', 'src//main.ts'],
+    ['保留字元', 'src/ma:in.ts'],
+    ['萬用字元', 'src/*.ts'],
+    ['控制字元', 'src/ma\nin.ts'],
+    ['根目錄的 node_modules', 'node_modules/vue/index.js'],
+    ['巢狀的 node_modules', 'src/node_modules'],
+    ['前後有空白的區段', 'src/ main.ts'],
+  ])('拒絕%s', (_label, path) => {
     expect(isValidPath(path)).toBe(false);
   });
 });
 
-describe('path parts', () => {
-  it('returns the directory of a path', () => {
+describe('路徑的組成', () => {
+  it('回傳路徑的目錄', () => {
     expect(getDirName('src/components/Foo.vue')).toBe('src/components');
     expect(getDirName('index.html')).toBe('');
   });
 
-  it('returns the last segment of a path', () => {
+  it('回傳路徑的最後一段', () => {
     expect(getBaseName('src/components/Foo.vue')).toBe('Foo.vue');
     expect(getBaseName('index.html')).toBe('index.html');
   });
 
-  it('returns the lowercase extension without the dot', () => {
+  it('回傳不含點的小寫副檔名', () => {
     expect(getExtension('src/App.VUE')).toBe('vue');
     expect(getExtension('src/types.d.ts')).toBe('ts');
     expect(getExtension('.gitignore')).toBe('');
@@ -61,14 +61,14 @@ describe('path parts', () => {
     expect(getExtension('src.v2/readme')).toBe('');
   });
 
-  it('lists every ancestor folder from the outermost', () => {
+  it('由最外層開始列出每個上層資料夾', () => {
     expect(getAncestors('src/components/Foo.vue')).toEqual(['src', 'src/components']);
     expect(getAncestors('index.html')).toEqual([]);
   });
 });
 
 describe('isInside', () => {
-  it('is true only for paths below the folder', () => {
+  it('只有在資料夾底下的路徑才為 true', () => {
     expect(isInside('src/main.ts', 'src')).toBe(true);
     expect(isInside('src/a/b.ts', 'src')).toBe(true);
     expect(isInside('src', 'src')).toBe(false);

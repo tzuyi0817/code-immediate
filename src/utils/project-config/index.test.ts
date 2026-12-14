@@ -6,29 +6,29 @@ function file(path: string, value: unknown): ProjectFile {
 }
 
 describe('readCompilerOptions', () => {
-  it('returns the compilerOptions of the root tsconfig.json', () => {
+  it('回傳根目錄 tsconfig.json 的 compilerOptions', () => {
     const files = [file('tsconfig.json', { compilerOptions: { jsx: 'react-jsx', strict: true }, include: ['src'] })];
 
     expect(readCompilerOptions(files)).toEqual({ jsx: 'react-jsx', strict: true });
   });
 
-  it('ignores a tsconfig.json that is not at the project root', () => {
+  it('忽略不在專案根目錄的 tsconfig.json', () => {
     expect(readCompilerOptions([file('packages/ui/tsconfig.json', { compilerOptions: { strict: true } })])).toEqual({});
   });
 
   it.each([
-    ['there is no tsconfig.json', []],
-    ['the file is not valid JSON', [file('tsconfig.json', '{ "compilerOptions": ')]],
-    ['compilerOptions is missing', [file('tsconfig.json', { include: ['src'] })]],
-    ['compilerOptions is not an object', [file('tsconfig.json', { compilerOptions: ['strict'] })]],
-    ['the file is not an object', [file('tsconfig.json', 'null')]],
-  ])('returns no options when %s', (_label, files) => {
+    ['沒有 tsconfig.json', []],
+    ['檔案不是合法的 JSON', [file('tsconfig.json', '{ "compilerOptions": ')]],
+    ['缺少 compilerOptions', [file('tsconfig.json', { include: ['src'] })]],
+    ['compilerOptions 不是物件', [file('tsconfig.json', { compilerOptions: ['strict'] })]],
+    ['檔案內容不是物件', [file('tsconfig.json', 'null')]],
+  ])('%s時不回傳任何選項', (_label, files) => {
     expect(readCompilerOptions(files)).toEqual({});
   });
 });
 
 describe('readDependencyVersions', () => {
-  it('merges dependencies and devDependencies of the root package.json', () => {
+  it('合併根目錄 package.json 的 dependencies 與 devDependencies', () => {
     const files = [
       file('package.json', {
         dependencies: { 'solid-js': '^1', rxjs: '7.8.1' },
@@ -44,17 +44,17 @@ describe('readDependencyVersions', () => {
     });
   });
 
-  it('drops entries whose version is not a string', () => {
+  it('捨棄版本不是字串的項目', () => {
     const files = [file('package.json', { dependencies: { vue: 'latest', broken: 3, nested: { a: 1 } } })];
 
     expect(readDependencyVersions(files)).toEqual({ vue: 'latest' });
   });
 
   it.each([
-    ['there is no package.json', []],
-    ['the file is not valid JSON', [file('package.json', 'not json')]],
-    ['no dependencies are declared', [file('package.json', { name: 'demo' })]],
-  ])('returns no versions when %s', (_label, files) => {
+    ['沒有 package.json', []],
+    ['檔案不是合法的 JSON', [file('package.json', 'not json')]],
+    ['沒有宣告任何依賴', [file('package.json', { name: 'demo' })]],
+  ])('%s時不回傳任何版本', (_label, files) => {
     expect(readDependencyVersions(files)).toEqual({});
   });
 });

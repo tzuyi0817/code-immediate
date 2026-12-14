@@ -5,10 +5,10 @@ import { mockAnimation } from '@/test-utils/mocks/animation';
 import { renderComponent } from '@/test-utils/render';
 import { registerIcons } from '@/utils/register-icons';
 
-describe('Popup component', () => {
+describe('Popup 元件', () => {
   registerIcons();
 
-  it('renders the popup', () => {
+  it('顯示彈窗', () => {
     const header = 'Popup Header';
     const content = 'Popup Content';
 
@@ -17,7 +17,7 @@ describe('Popup component', () => {
     expect(screen.getByText(content)).toBeInTheDocument();
   });
 
-  it('closes the popup when the close button is clicked', async () => {
+  it('點擊關閉按鈕時關閉彈窗', async () => {
     const header = 'Close Header';
 
     renderComponent(Popup, { props: { modelValue: true }, slots: { header } });
@@ -31,7 +31,7 @@ describe('Popup component', () => {
     });
   });
 
-  it('closes the popup when the overlay is clicked', async () => {
+  it('點擊遮罩時關閉彈窗', async () => {
     const header = 'Overlay Header';
 
     renderComponent(Popup, { props: { modelValue: true }, slots: { header } });
@@ -45,7 +45,7 @@ describe('Popup component', () => {
     });
   });
 
-  it('does not close the popup when the overlay is clicked and disabledClose is true', async () => {
+  it('disabledClose 為 true 時，點擊遮罩不會關閉彈窗', async () => {
     const header = 'No Close Header';
 
     renderComponent(Popup, { props: { modelValue: true, disabledClose: true }, slots: { header } });

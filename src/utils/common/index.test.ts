@@ -9,7 +9,7 @@ describe('debounce', () => {
     vi.useRealTimers();
   });
 
-  it('runs once with the latest arguments after the delay', () => {
+  it('延遲後以最新的參數執行一次', () => {
     const fun = vi.fn<(value: string) => void>();
     const debounced = debounce(fun, 100);
 
@@ -25,7 +25,7 @@ describe('debounce', () => {
     expect(fun).toHaveBeenCalledExactlyOnceWith('b');
   });
 
-  it('cancel drops the pending call', () => {
+  it('cancel 會丟棄等待中的呼叫', () => {
     const fun = vi.fn<() => void>();
     const debounced = debounce(fun, 100);
 
@@ -36,7 +36,7 @@ describe('debounce', () => {
     expect(fun).not.toHaveBeenCalled();
   });
 
-  it('can be called again after cancel', () => {
+  it('cancel 之後可以再次呼叫', () => {
     const fun = vi.fn<() => void>();
     const debounced = debounce(fun, 100);
 

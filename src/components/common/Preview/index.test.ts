@@ -7,17 +7,17 @@ import { renderComponent } from '@/test-utils/render';
 import { loadedParseMap } from '@/utils/load-parse';
 import { registerIcons } from '@/utils/register-icons';
 
-describe('Preview component', () => {
+describe('Preview 元件', () => {
   const previewTitle = 'preview';
 
   registerIcons();
 
-  it('renders the correct content', async () => {
+  it('顯示正確的內容', async () => {
     renderComponent(Preview);
     expect(screen.getByTitle(previewTitle)).toBeInTheDocument();
   });
 
-  it('preview the correct content', async () => {
+  it('預覽正確的內容', async () => {
     const codeContentStore = useCodeContentStore();
 
     renderComponent(LoadingStatus);
@@ -31,7 +31,7 @@ describe('Preview component', () => {
     expect(screen.getByTitle(previewTitle)).toMatchSnapshot();
   });
 
-  it('catch preview compile error', async () => {
+  it('攔截預覽的編譯錯誤', async () => {
     const codeContentStore = useCodeContentStore();
 
     loadedParseMap.set('markdown', true);

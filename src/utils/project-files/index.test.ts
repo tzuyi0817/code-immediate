@@ -29,7 +29,7 @@ function paths(entries: ProjectEntries) {
 }
 
 describe('listFolderPaths', () => {
-  it('lists empty folders and every folder derived from a path, once each', () => {
+  it('列出空資料夾與由路徑推導出的每個資料夾，各一次', () => {
     const entries: ProjectEntries = { ...BASE, folders: ['public', 'assets/fonts'] };
 
     expect(listFolderPaths(entries)).toEqual(new Set(['assets', 'assets/fonts', 'public', 'src', 'src/components']));
@@ -37,7 +37,7 @@ describe('listFolderPaths', () => {
 });
 
 describe('getEntryKind', () => {
-  it('distinguishes files, derived folders, empty folders and missing paths', () => {
+  it('分辨檔案、推導出的資料夾、空資料夾與不存在的路徑', () => {
     expect(getEntryKind(BASE, 'src/main.ts')).toBe('file');
     expect(getEntryKind(BASE, 'src/components')).toBe('folder');
     expect(getEntryKind(BASE, 'public')).toBe('folder');
@@ -47,7 +47,7 @@ describe('getEntryKind', () => {
 });
 
 describe('createFile', () => {
-  it('appends an empty file without touching the input', () => {
+  it('附加一個空檔案，不改動輸入', () => {
     const entries = unwrap(createFile(BASE, 'src/components/Bar.vue'));
 
     expect(paths(entries)).toEqual(['index.html', 'src/main.ts', 'src/components/Foo.vue', 'src/components/Bar.vue']);
@@ -55,13 +55,13 @@ describe('createFile', () => {
     expect(BASE.files).toHaveLength(3);
   });
 
-  it('normalizes the path and accepts initial content', () => {
+  it('正規化路徑並接受初始內容', () => {
     const entries = unwrap(createFile(BASE, './src//utils/sum.ts', 'export {}'));
 
     expect(entries.files.at(-1)).toEqual({ path: 'src/utils/sum.ts', content: 'export {}' });
   });
 
-  it('drops the empty-folder record once the folder has content', () => {
+  it('資料夾有內容後移除空資料夾的紀錄', () => {
     const entries = unwrap(createFile(BASE, 'public/robots.txt'));
 
     expect(entries.folders).toEqual([]);
@@ -74,20 +74,20 @@ describe('createFile', () => {
     ['already-exists', 'src/components'],
     ['already-exists', 'public'],
     ['parent-is-file', 'src/main.ts/nested.ts'],
-  ])('fails with %s for %j', (error, path) => {
+  ])('%j 會以 %s 失敗', (error, path) => {
     expect(createFile(BASE, path)).toEqual({ ok: false, error });
   });
 });
 
 describe('createFolder', () => {
-  it('records a new empty folder', () => {
+  it('記錄新的空資料夾', () => {
     const entries = unwrap(createFolder(BASE, 'src/utils/'));
 
     expect(entries.folders).toEqual(['public', 'src/utils']);
     expect(entries.files).toBe(BASE.files);
   });
 
-  it('keeps only the deepest empty folder of a chain', () => {
+  it('一串空資料夾只保留最深的一層', () => {
     const entries = unwrap(createFolder(BASE, 'public/images'));
 
     expect(entries.folders).toEqual(['public/images']);
@@ -99,13 +99,13 @@ describe('createFolder', () => {
     ['already-exists', 'public'],
     ['already-exists', 'index.html'],
     ['parent-is-file', 'index.html/assets'],
-  ])('fails with %s for %j', (error, path) => {
+  ])('%j 會以 %s 失敗', (error, path) => {
     expect(createFolder(BASE, path)).toEqual({ ok: false, error });
   });
 });
 
 describe('updateFileContent', () => {
-  it('replaces only the content of the target file', () => {
+  it('只取代目標檔案的內容', () => {
     const entries = unwrap(updateFileContent(BASE, 'src/main.ts', 'next'));
 
     expect(entries.files[1]).toEqual({ path: 'src/main.ts', content: 'next' });
@@ -113,28 +113,28 @@ describe('updateFileContent', () => {
     expect(BASE.files[1]?.content).toBe('main');
   });
 
-  it('fails when the path is not a file', () => {
+  it('路徑不是檔案時失敗', () => {
     expect(updateFileContent(BASE, 'src', 'x')).toEqual({ ok: false, error: 'not-found' });
     expect(updateFileContent(BASE, 'nope.ts', 'x')).toEqual({ ok: false, error: 'not-found' });
   });
 });
 
 describe('renameEntry', () => {
-  it('renames a file in place and keeps its content', () => {
+  it('檔案在原位置改名並保留內容', () => {
     const entries = unwrap(renameEntry(BASE, 'src/main.ts', 'src/entry.ts'));
 
     expect(paths(entries)).toEqual(['index.html', 'src/entry.ts', 'src/components/Foo.vue']);
     expect(entries.files[1]?.content).toBe('main');
   });
 
-  it('keeps the old folder as an empty folder when its last file moves away', () => {
+  it('最後一個檔案移走後，舊資料夾保留為空資料夾', () => {
     const entries = unwrap(renameEntry(BASE, 'src/components/Foo.vue', 'src/Foo.vue'));
 
     expect(paths(entries)).toContain('src/Foo.vue');
     expect(entries.folders).toEqual(['public', 'src/components']);
   });
 
-  it('renames a folder together with everything below it', () => {
+  it('資料夾連同底下的所有項目一起改名', () => {
     const withEmpty = unwrap(createFolder(BASE, 'src/assets'));
     const entries = unwrap(renameEntry(withEmpty, 'src', 'app'));
 
@@ -142,13 +142,13 @@ describe('renameEntry', () => {
     expect(entries.folders).toEqual(['public', 'app/assets']);
   });
 
-  it('renames an empty folder', () => {
+  it('空資料夾改名', () => {
     const entries = unwrap(renameEntry(BASE, 'public', 'static'));
 
     expect(entries.folders).toEqual(['static']);
   });
 
-  it('treats renaming to the same path as a no-op', () => {
+  it('改成相同的路徑視為沒有變更', () => {
     expect(unwrap(renameEntry(BASE, 'src/main.ts', './src/main.ts'))).toBe(BASE);
   });
 
@@ -160,44 +160,44 @@ describe('renameEntry', () => {
     ['already-exists', 'src', 'public'],
     ['parent-is-file', 'src/main.ts', 'index.html/main.ts'],
     ['into-itself', 'src', 'src/components/src'],
-  ])('fails with %s when renaming %j to %j', (error, from, to) => {
+  ])('把 %j 改名為 %j 會以 %s 失敗', (error, from, to) => {
     expect(renameEntry(BASE, from, to)).toEqual({ ok: false, error });
   });
 });
 
 describe('deleteEntry', () => {
-  it('removes a file', () => {
+  it('移除檔案', () => {
     const entries = unwrap(deleteEntry(BASE, 'index.html'));
 
     expect(paths(entries)).toEqual(['src/main.ts', 'src/components/Foo.vue']);
     expect(entries.folders).toEqual(['public']);
   });
 
-  it('keeps the folder as an empty folder when its last file is removed', () => {
+  it('最後一個檔案被移除後，資料夾保留為空資料夾', () => {
     const entries = unwrap(deleteEntry(BASE, 'src/components/Foo.vue'));
 
     expect(entries.folders).toEqual(['public', 'src/components']);
   });
 
-  it('removes a folder with everything below it and keeps its parent', () => {
+  it('移除資料夾與底下的所有項目，並保留上層資料夾', () => {
     const entries = unwrap(deleteEntry(BASE, 'src/components'));
 
     expect(paths(entries)).toEqual(['index.html', 'src/main.ts']);
     expect(entries.folders).toEqual(['public']);
   });
 
-  it('removes a top-level folder entirely', () => {
+  it('完整移除最上層的資料夾', () => {
     const entries = unwrap(deleteEntry(BASE, 'src'));
 
     expect(paths(entries)).toEqual(['index.html']);
     expect(entries.folders).toEqual(['public']);
   });
 
-  it('removes an empty folder', () => {
+  it('移除空資料夾', () => {
     expect(unwrap(deleteEntry(BASE, 'public')).folders).toEqual([]);
   });
 
-  it('fails when the path does not exist', () => {
+  it('路徑不存在時失敗', () => {
     expect(deleteEntry(BASE, 'src/missing.ts')).toEqual({ ok: false, error: 'not-found' });
   });
 });

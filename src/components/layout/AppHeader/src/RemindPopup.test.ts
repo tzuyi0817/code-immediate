@@ -5,13 +5,13 @@ import { useFlagStore } from '@/store';
 import { renderComponent } from '@/test-utils/render';
 import { registerIcons } from '@/utils/register-icons';
 
-describe('AppHeader/RemindPopup component', () => {
+describe('AppHeader/RemindPopup 元件', () => {
   registerIcons();
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('renders the correct content', () => {
+  it('顯示正確的內容', () => {
     renderComponent(RemindPopup, {
       props: { modelValue: true, saveCode: () => {}, doFun: () => {} },
     });
@@ -23,7 +23,7 @@ describe('AppHeader/RemindPopup component', () => {
     expect(screen.getByRole('button', { name: /confirm/i })).toBeInTheDocument();
   });
 
-  it('click confirm button', async () => {
+  it('點擊確認按鈕', async () => {
     const saveCode = vi.fn();
     const doFun = vi.fn();
 
@@ -35,7 +35,7 @@ describe('AppHeader/RemindPopup component', () => {
     expect(doFun).toHaveBeenCalledTimes(1);
   });
 
-  it('click cancel button', async () => {
+  it('點擊取消按鈕', async () => {
     const flagStore = useFlagStore();
     const doFun = vi.fn();
 

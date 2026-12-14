@@ -6,12 +6,12 @@ import { mockLogout } from '@/test-utils/mocks/user';
 import { renderComponent } from '@/test-utils/render';
 import { registerIcons } from '@/utils/register-icons';
 
-describe('AppHeader/SignUpPopup component', () => {
+describe('AppHeader/SignUpPopup 元件', () => {
   const CONFIRM_SECRET_TEXT = 'Confirm Password';
 
   registerIcons();
 
-  it('renders the correct content', () => {
+  it('顯示正確的內容', () => {
     renderComponent(SignUpPopup, { props: { modelValue: true } });
     expect(screen.getByRole('heading', { name: /sign up!/i })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'fa-xmark' })).toBeInTheDocument();
@@ -21,7 +21,7 @@ describe('AppHeader/SignUpPopup component', () => {
     expect(screen.getByRole('button', { name: /sign up/i })).toBeInTheDocument();
   });
 
-  it('form fields should be required', async () => {
+  it('表單欄位為必填', async () => {
     renderComponent(SignUpPopup, { props: { modelValue: true } });
     await userEvent.click(screen.getByRole('button', { name: /sign up/i }));
     expect(screen.getByLabelText('Account')).toBeInvalid();
@@ -29,7 +29,7 @@ describe('AppHeader/SignUpPopup component', () => {
     expect(screen.getByLabelText(CONFIRM_SECRET_TEXT)).toBeInvalid();
   });
 
-  it('password must be the same as confirmation password', async () => {
+  it('密碼必須與確認密碼相同', async () => {
     renderComponent(SignUpPopup, { props: { modelValue: true } });
     await userEvent.type(screen.getByLabelText('Account'), 'root');
     await userEvent.type(screen.getByLabelText('Password'), '123');
@@ -38,7 +38,7 @@ describe('AppHeader/SignUpPopup component', () => {
     expect(screen.getByText('password and confirmPassword are not the same')).toBeInTheDocument();
   });
 
-  it('signup success', async () => {
+  it('註冊成功', async () => {
     const account = 'FAKE_ACCOUNT';
     const fakeSecret = 'FAKE_PASSWORD';
     const userStore = useUserStore();
@@ -53,7 +53,7 @@ describe('AppHeader/SignUpPopup component', () => {
     expect(screen.getByText('signup success')).toBeInTheDocument();
   });
 
-  it('signup error', async () => {
+  it('註冊失敗', async () => {
     const account = 'FAKE_ACCOUNT';
     const fakeSecret = 'PASSWORD';
     const userStore = useUserStore();

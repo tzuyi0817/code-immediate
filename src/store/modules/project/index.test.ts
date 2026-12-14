@@ -16,8 +16,8 @@ function setup() {
   return store;
 }
 
-describe('project store', () => {
-  it('starts empty', () => {
+describe('專案 store', () => {
+  it('一開始是空的', () => {
     setActivePinia(createPinia());
 
     const store = useProjectStore();
@@ -26,7 +26,7 @@ describe('project store', () => {
     expect(store.folders).toEqual([]);
   });
 
-  it('exposes files and folders together, as a new object after every change', () => {
+  it('一併提供檔案與資料夾，每次變更後都是新的物件', () => {
     const store = setup();
     const before = store.entries;
 
@@ -38,7 +38,7 @@ describe('project store', () => {
     expect(store.entries).not.toBe(before);
   });
 
-  it('replaces the whole project', () => {
+  it('取代整個專案', () => {
     const store = setup();
 
     store.setProject({ files: [{ path: 'README.md', content: '# hi' }], folders: ['docs'] });
@@ -47,35 +47,35 @@ describe('project store', () => {
     expect(store.folders).toEqual(['docs']);
   });
 
-  it('creates a file and reports no error', () => {
+  it('新增檔案且不回報錯誤', () => {
     const store = setup();
 
     expect(store.createFile('src/components/Foo.vue', '<template />')).toBeNull();
     expect(store.files.at(-1)).toEqual({ path: 'src/components/Foo.vue', content: '<template />' });
   });
 
-  it('creates an empty folder', () => {
+  it('新增空資料夾', () => {
     const store = setup();
 
     expect(store.createFolder('public')).toBeNull();
     expect(store.folders).toEqual(['public']);
   });
 
-  it('updates the content of a file', () => {
+  it('更新檔案的內容', () => {
     const store = setup();
 
     expect(store.updateFileContent('src/main.ts', 'next')).toBeNull();
     expect(store.files[1]).toEqual({ path: 'src/main.ts', content: 'next' });
   });
 
-  it('renames a folder with its files', () => {
+  it('資料夾連同裡面的檔案一起改名', () => {
     const store = setup();
 
     expect(store.renameEntry('src', 'app')).toBeNull();
     expect(store.files.map(file => file.path)).toEqual(['index.html', 'app/main.ts']);
   });
 
-  it('deletes a file and keeps its folder as an empty folder', () => {
+  it('刪除檔案後，原資料夾保留為空資料夾', () => {
     const store = setup();
 
     expect(store.deleteEntry('src/main.ts')).toBeNull();
@@ -83,8 +83,8 @@ describe('project store', () => {
     expect(store.folders).toEqual(['src']);
   });
 
-  describe('active file', () => {
-    it('has no active file until one is selected', () => {
+  describe('作用中的檔案', () => {
+    it('選取之前沒有作用中的檔案', () => {
       const store = setup();
 
       expect(store.activePath).toBeNull();
@@ -94,7 +94,7 @@ describe('project store', () => {
       expect(store.activePath).toBe('src/main.ts');
     });
 
-    it('ignores paths that are not files', () => {
+    it('忽略不是檔案的路徑', () => {
       const store = setup();
 
       store.setActivePath('src');
@@ -103,7 +103,7 @@ describe('project store', () => {
       expect(store.activePath).toBeNull();
     });
 
-    it('follows the active file when it or its folder is renamed', () => {
+    it('作用中的檔案或其資料夾改名時跟著更新', () => {
       const store = setup();
 
       store.setActivePath('src/main.ts');
@@ -116,7 +116,7 @@ describe('project store', () => {
       expect(store.activePath).toBe('app/entry.ts');
     });
 
-    it('clears the active file when it is deleted or the project is replaced', () => {
+    it('作用中的檔案被刪除或專案被取代時清空', () => {
       const store = setup();
 
       store.setActivePath('src/main.ts');
@@ -130,7 +130,7 @@ describe('project store', () => {
       expect(store.activePath).toBeNull();
     });
 
-    it('keeps the active file when another entry changes', () => {
+    it('其他項目變更時維持作用中的檔案', () => {
       const store = setup();
 
       store.setActivePath('index.html');
@@ -141,8 +141,8 @@ describe('project store', () => {
     });
   });
 
-  describe('open files', () => {
-    it('opens a file as a tab the first time it becomes active', () => {
+  describe('開啟的檔案', () => {
+    it('檔案第一次成為作用中時開成分頁', () => {
       const store = setup();
 
       store.setActivePath('src/main.ts');
@@ -153,7 +153,7 @@ describe('project store', () => {
       expect(store.activePath).toBe('src/main.ts');
     });
 
-    it('closes an inactive tab without changing the active file', () => {
+    it('關閉非作用中的分頁不影響作用中的檔案', () => {
       const store = setup();
 
       store.setActivePath('src/main.ts');
@@ -164,7 +164,7 @@ describe('project store', () => {
       expect(store.activePath).toBe('index.html');
     });
 
-    it('activates the neighbouring tab when the active one is closed', () => {
+    it('關閉作用中的分頁時切到相鄰的分頁', () => {
       const store = setup();
 
       store.createFile('a.ts');
@@ -187,7 +187,7 @@ describe('project store', () => {
       expect(store.openPaths).toEqual([]);
     });
 
-    it('keeps tabs in place when their file or folder is renamed', () => {
+    it('檔案或資料夾改名時，分頁留在原位', () => {
       const store = setup();
 
       store.setActivePath('src/main.ts');
@@ -198,7 +198,7 @@ describe('project store', () => {
       expect(store.activePath).toBe('index.html');
     });
 
-    it('drops the tabs of deleted files and falls back to the last remaining tab', () => {
+    it('移除被刪除檔案的分頁，並退回剩下的最後一個分頁', () => {
       const store = setup();
 
       store.setActivePath('index.html');
@@ -209,7 +209,7 @@ describe('project store', () => {
       expect(store.activePath).toBe('index.html');
     });
 
-    it('closes every tab when the project is replaced', () => {
+    it('專案被取代時關閉所有分頁', () => {
       const store = setup();
 
       store.setActivePath('index.html');
@@ -219,7 +219,7 @@ describe('project store', () => {
     });
   });
 
-  it('returns the error and leaves the project untouched when an operation fails', () => {
+  it('操作失敗時回傳錯誤，專案維持原樣', () => {
     const store = setup();
 
     expect(store.createFile('index.html')).toBe('already-exists');

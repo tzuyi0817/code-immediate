@@ -21,15 +21,15 @@ describe('getLanguageFromPath', () => {
     ['README.md', 'markdown'],
     ['pnpm-lock.yaml', 'yaml'],
     ['config.yml', 'yaml'],
-  ])('maps %s to %s', (path, language) => {
+  ])('%s 對應到 %s', (path, language) => {
     expect(getLanguageFromPath(path)).toBe(language);
   });
 
-  it('ignores the case of the extension', () => {
+  it('副檔名不分大小寫', () => {
     expect(getLanguageFromPath('src/App.VUE')).toBe('vue');
   });
 
-  it('falls back to plain text for unknown or missing extensions', () => {
+  it('未知或沒有副檔名時退回純文字', () => {
     expect(getLanguageFromPath('LICENSE')).toBe('plaintext');
     expect(getLanguageFromPath('.gitignore')).toBe('plaintext');
     expect(getLanguageFromPath('data.bin')).toBe('plaintext');
