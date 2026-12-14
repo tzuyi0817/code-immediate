@@ -31,3 +31,5 @@ vi.stubGlobal(
 );
 
 Element.prototype.animate = vi.fn().mockImplementation(() => mockAnimation);
+// jsdom 沒有版面，也就沒有 scrollIntoView
+Element.prototype.scrollIntoView = vi.fn();

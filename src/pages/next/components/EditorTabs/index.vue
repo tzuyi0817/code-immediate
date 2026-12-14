@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onMounted, useTemplateRef, watch } from 'vue';
 import { useProjectStore } from '@/store';
 import { getFileIcon } from '@/utils/file-icon';
 import { getBaseName, getDirName } from '@/utils/project-path';
@@ -7,6 +7,7 @@ import { getBaseName, getDirName } from '@/utils/project-path';
 defineOptions({ name: 'EditorTabs' });
 
 const projectStore = useProjectStore();
+const tablistRef = useTemplateRef('tablistRef');
 
 const tabs = computed(() => {
   const names = projectStore.openPaths.map(getBaseName);
@@ -25,13 +26,34 @@ const tabs = computed(() => {
     };
   });
 });
+
+/** 分頁多到超出寬度時，作用中的那一個可能在看不到的地方（例如從檔案樹開啟排在後面的檔案） */
+function revealActiveTab() {
+  const activeTab = tablistRef.value?.querySelector('[role="tab"][aria-selected="true"]');
+
+  // nearest：已經看得到就不動，否則只捲到剛好露出來
+  activeTab?.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+/** 一般滑鼠只有垂直滾輪，在分頁列上滾動時改成左右捲；觸控板的水平滑動瀏覽器本來就會處理 */
+function onWheel({ currentTarget, deltaX, deltaY }: WheelEvent) {
+  if (!(currentTarget instanceof HTMLElement) || Math.abs(deltaY) <= Math.abs(deltaX)) return;
+
+  currentTarget.scrollLeft += deltaY;
+}
+
+watch(() => projectStore.activePath, revealActiveTab, { flush: 'post' });
+
+onMounted(revealActiveTab);
 </script>
 
 <template>
   <div
+    ref="tablistRef"
     role="tablist"
     aria-label="Open files"
-    class="border-divider flex h-10 shrink-0 scrollbar-none overflow-x-auto border-b-2 bg-black"
+    class="border-divider flex h-10 shrink-0 scrollbar-thin [scrollbar-color:transparent_transparent] overflow-x-auto border-b-2 bg-black focus-within:[scrollbar-color:rgb(255_255_255/0.3)_transparent] hover:[scrollbar-color:rgb(255_255_255/0.3)_transparent]"
+    @wheel.passive="onWheel"
   >
     <div
       v-for="tab in tabs"
