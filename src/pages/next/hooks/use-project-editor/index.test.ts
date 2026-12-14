@@ -22,6 +22,7 @@ function setup() {
   });
 
   let composable: ReturnType<typeof useProjectEditor> | undefined;
+  const registerEditorOpener = vi.spyOn(monaco.editor, 'registerEditorOpener');
 
   const host = document.createElement('div');
   const app = createApp({
@@ -41,7 +42,17 @@ function setup() {
   const { getEditor } = composable;
   const getModel = () => getEditor()?.getModel() ?? null;
 
-  return { store, app, getModel };
+  /** 模擬 Monaco 在「跳到定義」落在別的檔案時，向已註冊的 opener 提出的開啟要求 */
+  async function openEditor(resource: monaco.Uri, position?: monaco.IPosition) {
+    const opener = registerEditorOpener.mock.lastCall?.[0];
+    const source = getEditor();
+
+    if (!opener || !source) throw new Error('editor opener 尚未註冊');
+
+    return opener.openCodeEditor(source, resource, position);
+  }
+
+  return { store, app, getModel, getEditor, openEditor };
 }
 
 describe('useProjectEditor', async () => {
@@ -62,6 +73,30 @@ describe('useProjectEditor', async () => {
 
   afterEach(() => {
     app?.unmount();
+  });
+
+  it('registers a model for every project file up front, so files can resolve each other', () => {
+    start();
+
+    const paths = monaco.editor.getModels().map(model => model.uri.path);
+
+    expect(paths.toSorted((a, b) => a.localeCompare(b))).toEqual([
+      '/index.html',
+      '/src/components/Foo.vue',
+      '/src/main.ts',
+    ]);
+  });
+
+  it('registers a model for a file added later', async () => {
+    const { store } = start();
+
+    store.createFile('src/utils/sum.ts', 'export const sum = 1;');
+    await nextTick();
+
+    const model = monaco.editor.getModel(monaco.Uri.file('/src/utils/sum.ts'));
+
+    expect(model?.getValue()).toBe('export const sum = 1;');
+    expect(model?.getLanguageId()).toBe('typescript');
   });
 
   it('shows no model until a file is opened', () => {
@@ -152,6 +187,33 @@ describe('useProjectEditor', async () => {
 
     expect(model?.isDisposed()).toBe(true);
     expect(getModel()).toBeNull();
+  });
+
+  it('opens the target file when a jump leads to another file', async () => {
+    const { store, getModel, getEditor, openEditor } = start();
+    const target = monaco.Uri.file('/src/main.ts');
+
+    store.setActivePath('index.html');
+    await nextTick();
+
+    // 「跳到定義」落在別的檔案時，Monaco 會透過 editor opener 要求開啟它
+    const opened = await openEditor(target, { lineNumber: 1, column: 7 });
+    await nextTick();
+
+    expect(opened).toBe(true);
+    expect(store.activePath).toBe('src/main.ts');
+    expect(getModel()?.uri.path).toBe('/src/main.ts');
+    expect(getEditor()?.getPosition()).toMatchObject({ lineNumber: 1, column: 7 });
+  });
+
+  it('declines to open a file that is not part of the project', async () => {
+    const { store, openEditor } = start();
+
+    store.setActivePath('index.html');
+    await nextTick();
+
+    expect(await openEditor(monaco.Uri.file('/node_modules/vue/index.d.ts'))).toBe(false);
+    expect(store.activePath).toBe('index.html');
   });
 
   it('disposes the editor and every model when unmounted', async () => {

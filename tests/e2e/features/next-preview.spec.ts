@@ -86,21 +86,21 @@ test.describe('/next：WebContainer 開機與預覽', () => {
       });
     };
     const editorWorker = waitForWorker('editor.worker');
-    const tsWorker = waitForWorker('ts.worker');
+    const languageWorker = waitForWorker('vue.worker');
 
     await nextPage.goto();
     await typescriptFromCdn;
     // main.ts 在 initMonacoEditor（含 Shiki 高亮器）完成後才掛載 app，頁面出現即代表初始化成功
     await expect(nextPage.main).toBeVisible();
 
-    // 開啟 JavaScript 檔才會建立 editor worker 與 ts worker
+    // /next 的型別檢查由 volar 的 worker（vue.worker）負責，Monaco 內建的 ts worker 不會啟動
     await nextPage.openFile('main.js');
 
     expect((await editorWorker).headers()['cross-origin-embedder-policy']).toBe('credentialless');
-    expect((await tsWorker).headers()['cross-origin-embedder-policy']).toBe('credentialless');
-    // 語法檢查由 ts worker 提供：寫一個型別錯誤，出現錯誤標記就代表 worker 真的在運作
+    expect((await languageWorker).headers()['cross-origin-embedder-policy']).toBe('credentialless');
+    // 語法檢查由這個 worker 提供：寫一個型別錯誤，出現錯誤標記就代表 worker 真的在運作
     await page.locator('.monaco-editor .view-lines').click();
-    await page.keyboard.press('ControlOrMeta+Home');
+    await nextPage.pressEditorShortcut('Home');
     await page.keyboard.type('const broken = ;\n');
     await expect(page.locator('.monaco-editor .squiggly-error').first()).toBeVisible();
 

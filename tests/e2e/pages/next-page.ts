@@ -36,8 +36,20 @@ export class NextPage {
   /** 以整段取代目前開啟檔案的內容（一次貼上，避開編輯器的自動補括號） */
   async replaceEditorContent(content: string) {
     await this.page.locator('.monaco-editor .view-lines').click();
-    await this.page.keyboard.press('ControlOrMeta+A');
+    await this.pressEditorShortcut('A');
+    await this.page.keyboard.press('Backspace');
     await this.page.keyboard.insertText(content);
+  }
+
+  /**
+   * 在編輯器按下「主要修飾鍵 + key」的快捷鍵。
+   * 編輯器依瀏覽器回報的平台決定快捷鍵，而測試用的裝置設定檔會覆寫 user agent，
+   * 所以不能用執行測試的機器來判斷（ControlOrMeta 在 macOS 上會送出編輯器不認得的 Meta）。
+   */
+  async pressEditorShortcut(key: string) {
+    const isMac = await this.page.evaluate(() => navigator.userAgent.includes('Mac'));
+
+    await this.page.keyboard.press(`${isMac ? 'Meta' : 'Control'}+${key}`);
   }
 
   /** 等到預覽 iframe 出現，代表 dev server 已就緒 */

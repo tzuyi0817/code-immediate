@@ -2,7 +2,10 @@ import { strFromU8, strToU8, zlibSync } from 'fflate';
 import { isArray, isObject } from '@/utils/check-type';
 
 export function debounce<T extends (...args: Parameters<T>) => ReturnType<T>>(fun: T, delay = 500) {
-  if (typeof fun !== 'function') throw new TypeError('The first argument must be a function');
+  if (typeof fun !== 'function') {
+    throw new TypeError('The first argument must be a function');
+  }
+
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   function debounced(this: void, ...args: Parameters<T>) {
@@ -18,13 +21,17 @@ export function debounce<T extends (...args: Parameters<T>) => ReturnType<T>>(fu
 }
 
 export function throttle<T extends (...args: Parameters<T>) => ReturnType<T>>(fun: T, delay = 500) {
-  if (typeof fun !== 'function') throw new TypeError('The first argument must be a function');
+  if (typeof fun !== 'function') {
+    throw new TypeError('The first argument must be a function');
+  }
+
   let timestamp = 0;
 
   return function (this: void, ...args: Parameters<T>) {
     const now = Date.now();
 
     if (now - timestamp <= delay) return;
+
     fun.apply(this, args);
     timestamp = now;
   };
