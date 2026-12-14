@@ -1,5 +1,5 @@
 import userEvent from '@testing-library/user-event';
-import { screen } from '@testing-library/vue';
+import { screen, within } from '@testing-library/vue';
 import { WebContainer } from '@webcontainer/api';
 import { useProjectStore } from '@/store';
 import { createFakeWebContainer, FAKE_PREVIEW_URL, type FakeProcessOptions } from '@/test-utils/mocks/web-container';
@@ -24,11 +24,17 @@ function setup({ isolated = true, processes }: SetupOptions = {}) {
   return { ...fake, ...renderComponent(NextPage), webContainer: fake.container, user: userEvent.setup() };
 }
 
+/** Monaco 自己也會放 role="alert" 的播報元素，預覽區的訊息要限定在這個區域內找 */
+function getPreview() {
+  return screen.getByRole('region', { name: 'Preview' });
+}
+
 describe('Next page', () => {
   afterEach(() => {
     useProjectStore().setProject({ files: [], folders: [] });
     resetWebContainer();
-    vi.unstubAllGlobals();
+    // 不用 unstubAllGlobals：它會連 vitest.setup 的 ResizeObserver 一起還原，Monaco 的自動排版需要它
+    vi.stubGlobal('crossOriginIsolated', false);
     vi.clearAllMocks();
   });
 
@@ -93,7 +99,7 @@ describe('Next page', () => {
   it('瀏覽器不支援時顯示提示，且不嘗試開機', () => {
     setup({ isolated: false });
 
-    expect(screen.getByRole('alert')).toHaveTextContent('This browser cannot run the preview');
+    expect(within(getPreview()).getByRole('alert')).toHaveTextContent('This browser cannot run the preview');
     expect(WebContainer.boot).not.toHaveBeenCalled();
     expect(screen.queryByTitle('Preview')).not.toBeInTheDocument();
   });
@@ -101,7 +107,7 @@ describe('Next page', () => {
   it('失敗時顯示錯誤訊息，按下 Retry 後重新開機', async () => {
     const { user } = setup({ processes: { 'pnpm install': { exit: 1 } } });
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('pnpm install');
+    expect(await within(getPreview()).findByRole('alert')).toHaveTextContent('pnpm install');
 
     await user.click(screen.getByRole('button', { name: 'Retry' }));
 

@@ -129,6 +129,84 @@ describe('project store', () => {
     });
   });
 
+  describe('open files', () => {
+    it('opens a file as a tab the first time it becomes active', () => {
+      const store = setup();
+
+      store.setActivePath('src/main.ts');
+      store.setActivePath('index.html');
+      store.setActivePath('src/main.ts');
+
+      expect(store.openPaths).toEqual(['src/main.ts', 'index.html']);
+      expect(store.activePath).toBe('src/main.ts');
+    });
+
+    it('closes an inactive tab without changing the active file', () => {
+      const store = setup();
+
+      store.setActivePath('src/main.ts');
+      store.setActivePath('index.html');
+      store.closeFile('src/main.ts');
+
+      expect(store.openPaths).toEqual(['index.html']);
+      expect(store.activePath).toBe('index.html');
+    });
+
+    it('activates the neighbouring tab when the active one is closed', () => {
+      const store = setup();
+
+      store.createFile('a.ts');
+      store.setActivePath('index.html');
+      store.setActivePath('src/main.ts');
+      store.setActivePath('a.ts');
+
+      store.setActivePath('src/main.ts');
+      store.closeFile('src/main.ts');
+
+      expect(store.activePath).toBe('a.ts');
+
+      store.closeFile('a.ts');
+
+      expect(store.activePath).toBe('index.html');
+
+      store.closeFile('index.html');
+
+      expect(store.activePath).toBeNull();
+      expect(store.openPaths).toEqual([]);
+    });
+
+    it('keeps tabs in place when their file or folder is renamed', () => {
+      const store = setup();
+
+      store.setActivePath('src/main.ts');
+      store.setActivePath('index.html');
+      store.renameEntry('src', 'app');
+
+      expect(store.openPaths).toEqual(['app/main.ts', 'index.html']);
+      expect(store.activePath).toBe('index.html');
+    });
+
+    it('drops the tabs of deleted files and falls back to the last remaining tab', () => {
+      const store = setup();
+
+      store.setActivePath('index.html');
+      store.setActivePath('src/main.ts');
+      store.deleteEntry('src');
+
+      expect(store.openPaths).toEqual(['index.html']);
+      expect(store.activePath).toBe('index.html');
+    });
+
+    it('closes every tab when the project is replaced', () => {
+      const store = setup();
+
+      store.setActivePath('index.html');
+      store.setProject({ files: [{ path: 'README.md', content: '' }], folders: [] });
+
+      expect(store.openPaths).toEqual([]);
+    });
+  });
+
   it('returns the error and leaves the project untouched when an operation fails', () => {
     const store = setup();
 

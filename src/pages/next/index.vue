@@ -2,8 +2,10 @@
 import { computed, onMounted } from 'vue';
 import { useProjectStore } from '@/store';
 import { toFileSystemTree } from '@/utils/file-system-tree';
+import EditorTabs from './components/EditorTabs/index.vue';
 import FileTree from './components/FileTree/index.vue';
 import GithubLoginPrototype from './components/GithubLoginPrototype/index.vue';
+import ProjectEditor from './components/ProjectEditor/index.vue';
 import { useWebContainer, type WebContainerStatus } from './hooks/use-web-container';
 import { isWebContainerSupported } from './hooks/use-web-container/support';
 import { createTemplateEntries, DEFAULT_PROJECT_TEMPLATE } from './template';
@@ -63,6 +65,14 @@ onMounted(() => {
 
     <div class="flex min-h-0 flex-1">
       <file-tree class="w-60 shrink-0" />
+
+      <section
+        aria-label="Editor"
+        class="border-divider flex min-w-0 flex-1 flex-col border-r-2"
+      >
+        <editor-tabs />
+        <project-editor class="min-h-0 flex-1" />
+      </section>
 
       <section
         aria-label="Preview"

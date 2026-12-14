@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useProjectStore } from '@/store';
+import { getFileIcon } from '@/utils/file-icon';
 import { getDirName } from '@/utils/project-path';
-import { getFileIcon } from './file-icon';
 import FileTreeInput from './FileTreeInput.vue';
 import { joinEntryPath } from './messages';
 import type { ProjectEntryError } from '@/types/project';

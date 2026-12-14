@@ -14,30 +14,76 @@ export const useProjectStore = defineStore('project', () => {
   const files = ref<readonly ProjectFile[]>([]);
   /** 沒有任何內容的資料夾；有內容的資料夾由 `files` 的路徑推導 */
   const folders = ref<readonly string[]>([]);
-  /** 目前在編輯器中開啟的檔案 */
+  /** 以分頁開啟中的檔案，依開啟順序排列 */
+  const openPaths = ref<readonly string[]>([]);
+  /** 目前顯示在編輯器裡的檔案；一定是 `openPaths` 的其中一個 */
   const activePath = ref<string | null>(null);
 
   function getEntries(): ProjectEntries {
     return { files: files.value, folders: folders.value };
   }
 
-  /** 只接受專案內存在的檔案；其餘一律視為沒有開啟任何檔案 */
-  function setActivePath(path: string | null) {
-    const isFile = files.value.some(file => file.path === path);
+  function hasFile(path: string) {
+    return files.value.some(file => file.path === path);
+  }
 
-    activePath.value = isFile ? path : null;
+  /** 切到指定檔案，還沒開啟就先加一個分頁；不是專案內的檔案時視為沒有開啟任何檔案 */
+  function setActivePath(path: string | null) {
+    if (path === null || !hasFile(path)) {
+      activePath.value = null;
+
+      return;
+    }
+
+    if (!openPaths.value.includes(path)) {
+      openPaths.value = [...openPaths.value, path];
+    }
+
+    activePath.value = path;
+  }
+
+  /** 關閉分頁；關掉的是目前的檔案時，改顯示原位置右邊（沒有就左邊）的分頁 */
+  function closeFile(path: string) {
+    const index = openPaths.value.indexOf(path);
+
+    if (index === -1) return;
+
+    const remaining = openPaths.value.filter(openPath => openPath !== path);
+
+    openPaths.value = remaining;
+
+    if (activePath.value === path) {
+      activePath.value = remaining[index] ?? remaining.at(-1) ?? null;
+    }
+  }
+
+  /**
+   * 套用新的專案內容，並讓分頁跟上：
+   * `move` 把舊路徑換成新路徑（改名時用）；檔案已不存在的分頁會關掉，
+   * 目前的檔案被關掉時退回最後一個還開著的分頁。
+   */
+  function commit(entries: ProjectEntries, move: (path: string) => string = path => path) {
+    const active = activePath.value;
+
+    files.value = entries.files;
+    folders.value = entries.folders;
+    openPaths.value = openPaths.value.map(move).filter(hasFile);
+
+    if (active === null) return;
+
+    const nextActive = move(active);
+
+    activePath.value = hasFile(nextActive) ? nextActive : (openPaths.value.at(-1) ?? null);
   }
 
   function setProject(entries: ProjectEntries) {
-    files.value = entries.files;
-    folders.value = entries.folders;
-    setActivePath(activePath.value);
+    commit(entries);
   }
 
-  function apply(result: ProjectEntriesResult): ProjectEntryError | null {
+  function apply(result: ProjectEntriesResult, move?: (path: string) => string): ProjectEntryError | null {
     if (!result.ok) return result.error;
 
-    setProject(result.entries);
+    commit(result.entries, move);
 
     return null;
   }
@@ -61,19 +107,15 @@ export const useProjectStore = defineStore('project', () => {
   }
 
   function renameEntry(from: string, inputTo: string) {
-    const active = activePath.value;
     const to = normalizePath(inputTo);
-    const error = apply(renameProjectEntry(getEntries(), from, to));
 
-    if (error || active === null) return error;
-    // 套用結果時原路徑已不存在，activePath 會被清掉；這裡讓它跟著搬到新路徑
-    if (active === from) setActivePath(to);
+    const move = (path: string) => {
+      if (path === from) return to;
 
-    if (isInside(active, from)) {
-      setActivePath(`${to}${active.slice(from.length)}`);
-    }
+      return isInside(path, from) ? `${to}${path.slice(from.length)}` : path;
+    };
 
-    return error;
+    return apply(renameProjectEntry(getEntries(), from, to), move);
   }
 
   function deleteEntry(path: string) {
@@ -85,9 +127,11 @@ export const useProjectStore = defineStore('project', () => {
   return {
     files,
     folders,
+    openPaths,
     activePath,
     setProject,
     setActivePath,
+    closeFile,
     createFile,
     createFolder,
     updateFileContent,
