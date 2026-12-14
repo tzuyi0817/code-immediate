@@ -35,6 +35,7 @@ import {
   faSheetPlastic,
   faSpinner,
   faTrash,
+  faTriangleExclamation,
   faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 
@@ -57,6 +58,7 @@ export function registerIcons() {
     faAngleRight,
     faAnglesRight,
     faTrash,
+    faTriangleExclamation,
     faEye,
     faGithub,
     faCentos,

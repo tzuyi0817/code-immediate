@@ -49,14 +49,14 @@ function closePopup() {
 
       <div class="flex justify-end gap-2">
         <button
-          class="btn btn-gray text-sm"
+          class="btn btn-gray px-4 text-sm"
           :disabled="isLoading"
           @click="cancel"
         >
           cancel
         </button>
         <loading-button
-          class="btn btn-yellow w-auto"
+          class="btn btn-yellow w-auto px-4"
           :is-loading="isLoading"
           @click="confirm"
         >

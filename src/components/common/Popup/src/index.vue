@@ -133,6 +133,9 @@ onBeforeUnmount(() => {
   left: 0;
   width: 100%;
   height: 100%;
+  background-color: rgb(10 12 16 / 0.55);
+  backdrop-filter: blur(2px);
+  animation: popup-overlay-in 200ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .popup-container {
@@ -141,28 +144,49 @@ onBeforeUnmount(() => {
   left: 50%;
   width: 90%;
   max-width: 576px;
-  border-radius: 6px;
+  border-radius: 12px;
   overflow: hidden;
-  filter: drop-shadow(0 4px 4px rgb(0 0 0 / 0.15));
+  color: #1e2939;
+  background-color: #ffffff;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.06),
+    0 24px 48px -12px rgb(0 0 0 / 0.45),
+    0 8px 16px -8px rgb(0 0 0 / 0.3);
   transform: translate(-50%, -50%);
 }
 
-.popup-header {
-  width: 100%;
-  text-align: center;
-  background-color: #fcc800;
-  padding: 12px;
-  position: relative;
+.popup-container::before {
+  content: '';
+  display: block;
+  height: 3px;
+  background-color: var(--color-primary);
+}
 
-  .popup-close {
-    position: absolute;
-    cursor: pointer;
-    top: 50%;
-    right: 12px;
+.popup-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 16px 16px 12px 20px;
+
+  h3 {
     font-size: 16px;
     line-height: 1.5;
-    transform: translateY(-50%);
-    transition-property: color transform;
+    font-weight: 600;
+    color: #101828;
+  }
+
+  .popup-close {
+    flex-shrink: 0;
+    box-sizing: border-box;
+    width: 28px;
+    height: 28px;
+    padding: 6px;
+    border-radius: 6px;
+    color: #6a7282;
+    cursor: pointer;
+    transition-property: color, background-color, transform;
     transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
     transition-duration: 150ms;
   }
@@ -173,20 +197,32 @@ onBeforeUnmount(() => {
   }
 
   .popup-close:not(.disabled):hover {
-    color: #4a5565;
+    color: #101828;
+    background-color: #f3f4f6;
   }
 
   .popup-close:not(.disabled):active {
-    transform: translateY(-50%) scale(0.8);
+    transform: scale(0.9);
   }
 }
 
 .popup-content {
-  padding: 16px;
+  padding: 4px 20px 20px;
   width: 100%;
   max-height: 60dvh;
-  background-color: #ffffff;
   display: flex;
   flex-direction: column;
+}
+
+@keyframes popup-overlay-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .popup-overlay {
+    animation: none;
+  }
 }
 </style>
