@@ -26,6 +26,18 @@ describe('project store', () => {
     expect(store.folders).toEqual([]);
   });
 
+  it('exposes files and folders together, as a new object after every change', () => {
+    const store = setup();
+    const before = store.entries;
+
+    expect(before).toEqual({ files: FILES, folders: [] });
+
+    store.createFolder('public');
+
+    expect(store.entries).toEqual({ files: FILES, folders: ['public'] });
+    expect(store.entries).not.toBe(before);
+  });
+
   it('replaces the whole project', () => {
     const store = setup();
 

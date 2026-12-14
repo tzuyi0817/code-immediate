@@ -25,6 +25,21 @@ export class NextPage {
     await this.page.getByRole('tab', { name, selected: true }).waitFor();
   }
 
+  /** 在指定資料夾底下新增檔案；建立後編輯器會直接開啟它 */
+  async createFile(folder: string, name: string) {
+    await this.page.getByRole('button', { name: `New file in ${folder}` }).click();
+    await this.page.getByRole('textbox', { name: 'New file name' }).fill(name);
+    await this.page.keyboard.press('Enter');
+    await this.page.getByRole('tab', { name, selected: true }).waitFor();
+  }
+
+  /** 以整段取代目前開啟檔案的內容（一次貼上，避開編輯器的自動補括號） */
+  async replaceEditorContent(content: string) {
+    await this.page.locator('.monaco-editor .view-lines').click();
+    await this.page.keyboard.press('ControlOrMeta+A');
+    await this.page.keyboard.insertText(content);
+  }
+
   /** 等到預覽 iframe 出現，代表 dev server 已就緒 */
   async waitForPreview() {
     await this.previewFrame.waitFor({ state: 'visible', timeout: BOOT_TIMEOUT });

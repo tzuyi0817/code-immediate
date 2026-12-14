@@ -1,4 +1,5 @@
-import { getAncestors, getBaseName, getDirName } from '@/utils/project-path';
+import { listFolderPaths } from '@/utils/project-files';
+import { getBaseName, getDirName } from '@/utils/project-path';
 import type { ProjectEntries } from '@/types/project';
 
 export interface ProjectTreeNode {
@@ -30,11 +31,10 @@ function buildLevel(kinds: Kinds, parent: string): ProjectTreeNode[] {
 }
 
 /** 由扁平的檔案路徑（與空資料夾）推導出檔案樹；同一層內資料夾在前，其餘依名稱排序 */
-export function buildProjectTree({ files, folders }: ProjectEntries): ProjectTreeNode[] {
-  const folderPaths = [...files.map(file => file.path), ...folders].flatMap(getAncestors);
+export function buildProjectTree(entries: ProjectEntries): ProjectTreeNode[] {
   const kinds: Kinds = new Map([
-    ...[...folderPaths, ...folders].map(path => [path, 'folder'] as const),
-    ...files.map(file => [file.path, 'file'] as const),
+    ...[...listFolderPaths(entries)].map(path => [path, 'folder'] as const),
+    ...entries.files.map(file => [file.path, 'file'] as const),
   ]);
 
   return buildLevel(kinds, '');

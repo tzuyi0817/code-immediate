@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue';
 import { useProjectStore } from '@/store';
-import { toFileSystemTree } from '@/utils/file-system-tree';
 import EditorTabs from './components/EditorTabs/index.vue';
 import FileTree from './components/FileTree/index.vue';
 import GithubLoginPrototype from './components/GithubLoginPrototype/index.vue';
 import ProjectEditor from './components/ProjectEditor/index.vue';
+import { useProjectSync } from './hooks/use-project-sync';
 import { useWebContainer, type WebContainerStatus } from './hooks/use-web-container';
 import { isWebContainerSupported } from './hooks/use-web-container/support';
 import { createTemplateEntries, DEFAULT_PROJECT_TEMPLATE } from './template';
@@ -25,9 +25,10 @@ const ANSI_PATTERN = new RegExp(String.raw`${ESCAPE}\[[\d;?]*[a-z]`, 'gi');
 
 const isSupported = isWebContainerSupported();
 const projectStore = useProjectStore();
-const { status, previewUrl, error, output, lockfile, start } = useWebContainer({
-  files: () => toFileSystemTree(projectStore.files, projectStore.folders),
+const { status, previewUrl, error, output, lockfile, fileSystem, start } = useWebContainer({
+  files: () => takeSnapshot(),
 });
+const { takeSnapshot } = useProjectSync({ fileSystem });
 
 const latestOutput = computed(() => {
   const lines = output.value.map(chunk => chunk.replaceAll(ANSI_PATTERN, '').trim());

@@ -60,6 +60,25 @@ describe('useWebContainer', () => {
     expect(container.mount).toHaveBeenCalledExactlyOnceWith({ 'new.js': { file: { contents: '' } } });
   });
 
+  it('檔案寫入後提供檔案系統', async () => {
+    const { start, container, fileSystem } = setup();
+
+    expect(fileSystem.value).toBeNull();
+
+    await start();
+
+    expect(container.mount).toHaveBeenCalled();
+    expect(fileSystem.value).toBe(container.fs);
+  });
+
+  it('開機流程失敗時收回檔案系統', async () => {
+    const { start, fileSystem } = setup({ 'pnpm install': { exit: 1 } });
+
+    await start();
+
+    expect(fileSystem.value).toBeNull();
+  });
+
   it('依序開機、寫入檔案、以 pnpm 安裝並啟動 dev server', async () => {
     const { start, container, status } = setup();
 

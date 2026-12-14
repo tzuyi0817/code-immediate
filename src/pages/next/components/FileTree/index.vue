@@ -16,7 +16,7 @@ const mode = ref<Mode | null>(null);
 const error = ref<ProjectEntryError | null>(null);
 let modeSeq = 0;
 
-const tree = computed(() => buildProjectTree({ files: projectStore.files, folders: projectStore.folders }));
+const tree = computed(() => buildProjectTree(projectStore.entries));
 
 async function setMode(nextMode: Mode | null) {
   const seq = ++modeSeq;

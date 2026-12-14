@@ -1,5 +1,5 @@
 import userEvent from '@testing-library/user-event';
-import { screen, within } from '@testing-library/vue';
+import { screen, waitFor, within } from '@testing-library/vue';
 import { WebContainer } from '@webcontainer/api';
 import { useProjectStore } from '@/store';
 import { createFakeWebContainer, FAKE_PREVIEW_URL, type FakeProcessOptions } from '@/test-utils/mocks/web-container';
@@ -77,6 +77,17 @@ describe('Next page', () => {
       'package.json': { file: { contents: '{}' } },
       src: { directory: {} },
     });
+  });
+
+  it('開機後在檔案樹新增的檔案會寫入 WebContainer', async () => {
+    const { webContainer, user } = setup();
+
+    await screen.findByText('Starting dev server…');
+    await user.click(screen.getByRole('button', { name: 'New file in src' }));
+    await user.type(await screen.findByRole('textbox', { name: 'New file name' }), 'components/Foo.vue{Enter}');
+
+    await waitFor(() => expect(webContainer.fs.mkdir).toHaveBeenCalledWith('src/components', { recursive: true }));
+    await waitFor(() => expect(webContainer.fs.writeFile).toHaveBeenCalledWith('src/components/Foo.vue', ''));
   });
 
   it('安裝期間顯示最新一段輸出', async () => {

@@ -1,4 +1,5 @@
-import { onUnmounted, ref, toValue, type MaybeRefOrGetter } from 'vue';
+import { onUnmounted, ref, shallowRef, toValue, type MaybeRefOrGetter } from 'vue';
+import { toError } from '@/utils/to-error';
 import { bootWebContainer, resetWebContainer } from './boot';
 import type { FileSystemTree, WebContainer } from '@webcontainer/api';
 
@@ -12,10 +13,6 @@ interface UseWebContainerOptions {
 const LOCKFILE_PATH = 'pnpm-lock.yaml';
 /** 輸出只供原型顯示進度（正式的終端機在第三期），保留最後這麼多段即可 */
 const MAX_OUTPUT_CHUNKS = 200;
-
-function toError(reason: unknown) {
-  return reason instanceof Error ? reason : new Error(String(reason));
-}
 
 /**
  * 在 WebContainer 內把一份專案跑起來：開機 → 寫入檔案 → pnpm install → pnpm dev，
@@ -31,6 +28,8 @@ export function useWebContainer({ files }: UseWebContainerOptions) {
   const output = ref<readonly string[]>([]);
   /** 安裝後讀回的 lockfile 內容；用來確認 pnpm 在 WebContainer 內能正常寫出並讀回 */
   const lockfile = ref<string | null>(null);
+  /** 專案檔案已寫入後可以存取的檔案系統；開機前、失敗後與重新開機期間為 null */
+  const fileSystem = shallowRef<WebContainer['fs'] | null>(null);
   /** 每次 start 遞增；卸載或重新開始後，舊流程殘留的回呼據此判斷自己已過期 */
   let runId = 0;
 
@@ -41,11 +40,12 @@ export function useWebContainer({ files }: UseWebContainerOptions) {
   function fail(reason: unknown) {
     status.value = 'error';
     error.value = toError(reason);
+    fileSystem.value = null;
     resetWebContainer();
   }
 
-  async function run(instance: WebContainer, isCurrent: () => boolean, args: string[]) {
-    const process = await instance.spawn('pnpm', args);
+  async function run(container: WebContainer, isCurrent: () => boolean, args: string[]) {
+    const process = await container.spawn('pnpm', args);
     const sink = new WritableStream<string>({
       write(chunk) {
         if (isCurrent()) appendOutput(chunk);
@@ -74,34 +74,36 @@ export function useWebContainer({ files }: UseWebContainerOptions) {
     error.value = null;
     output.value = [];
     lockfile.value = null;
+    fileSystem.value = null;
 
     try {
-      const instance = guard(await bootWebContainer());
+      const container = guard(await bootWebContainer());
 
-      instance.on('server-ready', (_port, url) => {
+      container.on('server-ready', (_port, url) => {
         if (!isCurrent()) return;
 
         previewUrl.value = url;
         status.value = 'ready';
       });
 
-      instance.on('error', ({ message }) => {
+      container.on('error', ({ message }) => {
         if (isCurrent()) fail(new Error(message));
       });
 
       status.value = 'mounting';
-      guard(await instance.mount(toValue(files)));
+      guard(await container.mount(toValue(files)));
+      fileSystem.value = container.fs;
 
       status.value = 'installing';
-      const install = guard(await run(instance, isCurrent, ['install']));
+      const install = guard(await run(container, isCurrent, ['install']));
       const installCode = guard(await install.exit);
 
       if (installCode !== 0) throw new Error(`pnpm install 失敗（exit code ${installCode}）`);
 
-      lockfile.value = guard(await instance.fs.readFile(LOCKFILE_PATH, 'utf8'));
+      lockfile.value = guard(await container.fs.readFile(LOCKFILE_PATH, 'utf8'));
 
       status.value = 'starting';
-      const devServer = guard(await run(instance, isCurrent, ['dev']));
+      const devServer = guard(await run(container, isCurrent, ['dev']));
 
       devServer.exit
         .then(code => {
@@ -120,5 +122,5 @@ export function useWebContainer({ files }: UseWebContainerOptions) {
     resetWebContainer();
   });
 
-  return { status, previewUrl, error, output, lockfile, start };
+  return { status, previewUrl, error, output, lockfile, fileSystem, start };
 }

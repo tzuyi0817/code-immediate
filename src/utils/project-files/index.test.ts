@@ -1,4 +1,12 @@
-import { createFile, createFolder, deleteEntry, getEntryKind, renameEntry, updateFileContent } from '.';
+import {
+  createFile,
+  createFolder,
+  deleteEntry,
+  getEntryKind,
+  listFolderPaths,
+  renameEntry,
+  updateFileContent,
+} from '.';
 import type { ProjectEntries, ProjectEntriesResult } from '@/types/project';
 
 const BASE: ProjectEntries = {
@@ -19,6 +27,14 @@ function unwrap(result: ProjectEntriesResult) {
 function paths(entries: ProjectEntries) {
   return entries.files.map(file => file.path);
 }
+
+describe('listFolderPaths', () => {
+  it('lists empty folders and every folder derived from a path, once each', () => {
+    const entries: ProjectEntries = { ...BASE, folders: ['public', 'assets/fonts'] };
+
+    expect(listFolderPaths(entries)).toEqual(new Set(['assets', 'assets/fonts', 'public', 'src', 'src/components']));
+  });
+});
 
 describe('getEntryKind', () => {
   it('distinguishes files, derived folders, empty folders and missing paths', () => {

@@ -29,6 +29,13 @@ function withFolders(files: ProjectEntries['files'], folders: readonly string[])
   return { files, folders: unique.filter(folder => !isDerivable(folder)) };
 }
 
+/** 專案內所有資料夾：明確記錄的空資料夾，加上由檔案與資料夾路徑推導出來的上層 */
+export function listFolderPaths({ files, folders }: ProjectEntries): Set<string> {
+  const paths = [...files.map(file => file.path), ...folders];
+
+  return new Set([...paths.flatMap(getAncestors), ...folders]);
+}
+
 /** 新路徑能否放進專案；可以時回傳 `null` */
 function checkNewPath(entries: ProjectEntries, path: string): ProjectEntryError | null {
   if (!isValidPath(path)) return 'invalid-path';

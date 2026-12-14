@@ -3,17 +3,18 @@ import { isArray, isObject } from '@/utils/check-type';
 
 export function debounce<T extends (...args: Parameters<T>) => ReturnType<T>>(fun: T, delay = 500) {
   if (typeof fun !== 'function') throw new TypeError('The first argument must be a function');
-  let timer: NodeJS.Timeout | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
-  return function (this: void, ...args: Parameters<T>) {
-    if (timer) {
-      clearTimeout(timer);
-    }
-    timer = setTimeout(() => {
-      fun.apply(this, args);
-      timer = null;
-    }, delay);
-  };
+  function debounced(this: void, ...args: Parameters<T>) {
+    clearTimeout(timer);
+    timer = setTimeout(() => fun.apply(this, args), delay);
+  }
+
+  function cancel() {
+    clearTimeout(timer);
+  }
+
+  return Object.assign(debounced, { cancel });
 }
 
 export function throttle<T extends (...args: Parameters<T>) => ReturnType<T>>(fun: T, delay = 500) {

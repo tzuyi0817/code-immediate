@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import {
   createFile as createProjectFile,
   createFolder as createProjectFolder,
@@ -19,9 +19,8 @@ export const useProjectStore = defineStore('project', () => {
   /** 目前顯示在編輯器裡的檔案；一定是 `openPaths` 的其中一個 */
   const activePath = ref<string | null>(null);
 
-  function getEntries(): ProjectEntries {
-    return { files: files.value, folders: folders.value };
-  }
+  /** 專案目前的完整內容；每次變更都是新的物件，可直接拿來比對前後差異 */
+  const entries = computed<ProjectEntries>(() => ({ files: files.value, folders: folders.value }));
 
   function hasFile(path: string) {
     return files.value.some(file => file.path === path);
@@ -62,11 +61,11 @@ export const useProjectStore = defineStore('project', () => {
    * `move` 把舊路徑換成新路徑（改名時用）；檔案已不存在的分頁會關掉，
    * 目前的檔案被關掉時退回最後一個還開著的分頁。
    */
-  function commit(entries: ProjectEntries, move: (path: string) => string = path => path) {
+  function commit(nextEntries: ProjectEntries, move: (path: string) => string = path => path) {
     const active = activePath.value;
 
-    files.value = entries.files;
-    folders.value = entries.folders;
+    files.value = nextEntries.files;
+    folders.value = nextEntries.folders;
     openPaths.value = openPaths.value.map(move).filter(hasFile);
 
     if (active === null) return;
@@ -76,8 +75,8 @@ export const useProjectStore = defineStore('project', () => {
     activePath.value = hasFile(nextActive) ? nextActive : (openPaths.value.at(-1) ?? null);
   }
 
-  function setProject(entries: ProjectEntries) {
-    commit(entries);
+  function setProject(nextEntries: ProjectEntries) {
+    commit(nextEntries);
   }
 
   function apply(result: ProjectEntriesResult, move?: (path: string) => string): ProjectEntryError | null {
@@ -89,19 +88,19 @@ export const useProjectStore = defineStore('project', () => {
   }
 
   function createFile(path: string, content?: string) {
-    const result = createProjectFile(getEntries(), path, content);
+    const result = createProjectFile(entries.value, path, content);
 
     return apply(result);
   }
 
   function createFolder(path: string) {
-    const result = createProjectFolder(getEntries(), path);
+    const result = createProjectFolder(entries.value, path);
 
     return apply(result);
   }
 
   function updateFileContent(path: string, content: string) {
-    const result = updateProjectFileContent(getEntries(), path, content);
+    const result = updateProjectFileContent(entries.value, path, content);
 
     return apply(result);
   }
@@ -115,11 +114,11 @@ export const useProjectStore = defineStore('project', () => {
       return isInside(path, from) ? `${to}${path.slice(from.length)}` : path;
     };
 
-    return apply(renameProjectEntry(getEntries(), from, to), move);
+    return apply(renameProjectEntry(entries.value, from, to), move);
   }
 
   function deleteEntry(path: string) {
-    const result = deleteProjectEntry(getEntries(), path);
+    const result = deleteProjectEntry(entries.value, path);
 
     return apply(result);
   }
@@ -127,6 +126,7 @@ export const useProjectStore = defineStore('project', () => {
   return {
     files,
     folders,
+    entries,
     openPaths,
     activePath,
     setProject,
