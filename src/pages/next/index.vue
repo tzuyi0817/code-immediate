@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue';
+import { computed, onMounted, watch } from 'vue';
 import { useProjectStore } from '@/store';
 import EditorTabs from './components/EditorTabs/index.vue';
 import FileTree from './components/FileTree/index.vue';
 import GithubLoginPrototype from './components/GithubLoginPrototype/index.vue';
 import ProjectEditor from './components/ProjectEditor/index.vue';
+import { useProjectDraft } from './hooks/use-project-draft';
 import { useProjectSync } from './hooks/use-project-sync';
-import { useWebContainer, type WebContainerStatus } from './hooks/use-web-container';
+import { LOCKFILE_PATH, useWebContainer, type WebContainerStatus } from './hooks/use-web-container';
 import { isWebContainerSupported } from './hooks/use-web-container/support';
 import { createTemplateEntries, DEFAULT_PROJECT_TEMPLATE } from './template';
 
@@ -28,7 +29,8 @@ const projectStore = useProjectStore();
 const { status, previewUrl, error, output, lockfile, fileSystem, start } = useWebContainer({
   files: () => takeSnapshot(),
 });
-const { takeSnapshot } = useProjectSync({ fileSystem });
+const { takeSnapshot, adoptFile } = useProjectSync({ fileSystem });
+const { status: draftStatus, restore: restoreDraft } = useProjectDraft();
 
 const latestOutput = computed(() => {
   const lines = output.value.map(chunk => chunk.replaceAll(ANSI_PATTERN, '').trim());
@@ -44,8 +46,16 @@ function closeInitLoading() {
   loadingBox.style.display = 'none';
 }
 
-onMounted(() => {
+watch(lockfile, content => {
+  if (content !== null) {
+    adoptFile(LOCKFILE_PATH, content);
+  }
+});
+
+onMounted(async () => {
   closeInitLoading();
+
+  if ((await restoreDraft()) === 'cancelled') return;
 
   if (projectStore.files.length === 0) {
     projectStore.setProject(createTemplateEntries(DEFAULT_PROJECT_TEMPLATE));
@@ -59,6 +69,7 @@ onMounted(() => {
   <main
     class="flex h-screen flex-col bg-black text-white"
     :data-lockfile="lockfile ? 'written' : 'pending'"
+    :data-draft="draftStatus"
   >
     <h1 class="sr-only">Code Immediate Next</h1>
 

@@ -152,6 +152,66 @@ describe('useProjectSync', () => {
     expect(error.value).toBeNull();
   });
 
+  it('收進 WebContainer 內產生的檔案時不會再寫回去', async () => {
+    const { store, fs, attach, adoptFile } = setup();
+
+    await attach();
+    adoptFile('pnpm-lock.yaml', 'lock v1');
+    await settle();
+
+    expect(store.files).toContainEqual({ path: 'pnpm-lock.yaml', content: 'lock v1' });
+    expect(fs.writeFile).not.toHaveBeenCalled();
+
+    adoptFile('pnpm-lock.yaml', 'lock v2');
+    await settle();
+
+    expect(store.files).toContainEqual({ path: 'pnpm-lock.yaml', content: 'lock v2' });
+    expect(fs.writeFile).not.toHaveBeenCalled();
+  });
+
+  it('收進的內容與專案裡的相同時不動專案', async () => {
+    const { store, fs, attach, adoptFile } = setup();
+
+    await attach();
+    adoptFile('pnpm-lock.yaml', 'lock');
+    await settle();
+
+    const { entries } = store;
+
+    adoptFile('pnpm-lock.yaml', 'lock');
+    await settle();
+
+    expect(store.entries).toBe(entries);
+    expect(fs.writeFile).not.toHaveBeenCalled();
+  });
+
+  it('寫入進行到一半時收進的檔案也不會再寫回去', async () => {
+    const { store, fs, attach, adoptFile } = setup();
+    const write = Promise.withResolvers<void>();
+
+    await attach();
+    fs.writeFile.mockReturnValueOnce(write.promise);
+    store.updateFileContent('src/main.ts', 'edited');
+    await settle();
+
+    adoptFile('pnpm-lock.yaml', 'lock');
+    write.resolve();
+    await settle();
+
+    expect(fs.writeFile).toHaveBeenCalledExactlyOnceWith('src/main.ts', 'edited');
+  });
+
+  it('收進檔案的同時發生的編輯仍會寫入', async () => {
+    const { store, fs, attach, adoptFile } = setup();
+
+    await attach();
+    store.updateFileContent('src/main.ts', 'edited');
+    adoptFile('pnpm-lock.yaml', 'lock');
+    await settle();
+
+    expect(fs.writeFile).toHaveBeenCalledExactlyOnceWith('src/main.ts', 'edited');
+  });
+
   it('stops syncing after unmount', async () => {
     const { store, fs, attach, app } = setup();
 

@@ -2,12 +2,23 @@ import userEvent from '@testing-library/user-event';
 import { screen, waitFor, within } from '@testing-library/vue';
 import { WebContainer } from '@webcontainer/api';
 import { useProjectStore } from '@/store';
-import { createFakeWebContainer, FAKE_PREVIEW_URL, type FakeProcessOptions } from '@/test-utils/mocks/web-container';
+import {
+  createFakeWebContainer,
+  FAKE_LOCKFILE,
+  FAKE_PREVIEW_URL,
+  type FakeProcessOptions,
+} from '@/test-utils/mocks/web-container';
 import { renderComponent } from '@/test-utils/render';
+import { loadProjectDraft, saveProjectDraft } from '@/utils/project-draft';
 import { resetWebContainer } from './hooks/use-web-container/boot';
 import NextPage from './index.vue';
 
 vi.mock('@webcontainer/api', () => ({ WebContainer: { boot: vi.fn() } }));
+// jsdom 沒有 IndexedDB，草稿的讀寫以 mock 取代；預設沒有草稿
+vi.mock('@/utils/project-draft', () => ({
+  loadProjectDraft: vi.fn(() => Promise.resolve(null)),
+  saveProjectDraft: vi.fn(() => Promise.resolve()),
+}));
 
 interface SetupOptions {
   /** 文件是否處於 cross-origin isolation（jsdom 預設沒有這個全域） */
@@ -77,6 +88,45 @@ describe('Next page', () => {
       'package.json': { file: { contents: '{}' } },
       src: { directory: {} },
     });
+  });
+
+  it('有草稿時還原草稿，不載入預設樣板，並以草稿內容開機', async () => {
+    vi.mocked(loadProjectDraft).mockResolvedValueOnce({
+      files: [
+        { path: 'package.json', content: '{}' },
+        { path: 'draft.js', content: 'draft' },
+      ],
+      folders: [],
+      openPaths: ['draft.js'],
+      activePath: 'draft.js',
+    });
+
+    const { webContainer } = setup();
+
+    expect(await screen.findByRole('tab', { name: 'draft.js', selected: true })).toBeInTheDocument();
+    expect(screen.queryByRole('treeitem', { name: 'counter.js' })).not.toBeInTheDocument();
+
+    await screen.findByText('Starting dev server…');
+
+    expect(webContainer.mount).toHaveBeenCalledExactlyOnceWith({
+      'package.json': { file: { contents: '{}' } },
+      'draft.js': { file: { contents: 'draft' } },
+    });
+  });
+
+  it('安裝完成後 lockfile 成為專案的檔案並存進草稿，但不寫回 WebContainer', async () => {
+    const { webContainer } = setup();
+
+    expect(await screen.findByRole('treeitem', { name: 'pnpm-lock.yaml' })).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(saveProjectDraft).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          files: expect.arrayContaining([{ path: 'pnpm-lock.yaml', content: FAKE_LOCKFILE }]),
+        }),
+      );
+    });
+    expect(webContainer.fs.writeFile).not.toHaveBeenCalled();
   });
 
   it('開機後在檔案樹新增的檔案會寫入 WebContainer', async () => {

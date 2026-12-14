@@ -5,12 +5,18 @@ const BOOT_TIMEOUT = 150_000;
 
 export class NextPage {
   readonly main: Locator;
+  /** 檔案樹 */
+  readonly files: Locator;
+  /** 編輯器顯示程式碼的區域 */
+  readonly editorContent: Locator;
   readonly previewFrame: Locator;
   /** 預覽 iframe 內的文件（與主站不同來源，只能透過 frameLocator 存取） */
   readonly preview: FrameLocator;
 
   constructor(private readonly page: Page) {
     this.main = page.locator('main');
+    this.files = page.getByRole('navigation', { name: 'Files' });
+    this.editorContent = page.locator('.monaco-editor .view-lines');
     this.previewFrame = page.getByTestId('preview-frame');
     this.preview = page.frameLocator('[data-testid="preview-frame"]');
   }
@@ -21,8 +27,13 @@ export class NextPage {
 
   /** 從檔案樹開啟檔案，並等編輯器顯示它 */
   async openFile(name: string) {
-    await this.page.getByRole('navigation', { name: 'Files' }).getByRole('button', { name, exact: true }).click();
+    await this.fileTreeItem(name).click();
     await this.page.getByRole('tab', { name, selected: true }).waitFor();
+  }
+
+  /** 檔案樹裡指定名稱的項目 */
+  fileTreeItem(name: string) {
+    return this.files.getByRole('button', { name, exact: true });
   }
 
   /** 在指定資料夾底下新增檔案；建立後編輯器會直接開啟它 */
@@ -35,7 +46,7 @@ export class NextPage {
 
   /** 以整段取代目前開啟檔案的內容（一次貼上，避開編輯器的自動補括號） */
   async replaceEditorContent(content: string) {
-    await this.page.locator('.monaco-editor .view-lines').click();
+    await this.editorContent.click();
     await this.pressEditorShortcut('A');
     await this.page.keyboard.press('Backspace');
     await this.page.keyboard.insertText(content);
@@ -50,6 +61,11 @@ export class NextPage {
     const isMac = await this.page.evaluate(() => navigator.userAgent.includes('Mac'));
 
     await this.page.keyboard.press(`${isMac ? 'Meta' : 'Control'}+${key}`);
+  }
+
+  /** 等到目前的專案內容已寫進瀏覽器的草稿暫存 */
+  async waitForDraftSaved() {
+    await this.page.locator('main[data-draft="saved"]').waitFor();
   }
 
   /** 等到預覽 iframe 出現，代表 dev server 已就緒 */

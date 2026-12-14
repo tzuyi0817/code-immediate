@@ -3,6 +3,7 @@ import { useProjectStore } from '@/store';
 import { debounce } from '@/utils/common';
 import { toFileSystemTree } from '@/utils/file-system-tree';
 import { diffProjectEntries, type FileSystemOperation } from '@/utils/project-diff';
+import { createFile, getEntryKind, updateFileContent } from '@/utils/project-files';
 import { toError } from '@/utils/to-error';
 import type { ProjectEntries } from '@/types/project';
 import type { FileSystemTree } from '@webcontainer/api';
@@ -33,6 +34,16 @@ function applyOperation(fileSystem: FileSystem, operation: FileSystemOperation) 
   return fileSystem.rm(operation.path, { recursive: true, force: true });
 }
 
+/** 檔案已存在就換內容，不存在就新增；路徑不合法或被資料夾佔用時原樣回傳 */
+function upsertFile(entries: ProjectEntries, path: string, content: string): ProjectEntries {
+  const result =
+    getEntryKind(entries, path) === 'file'
+      ? updateFileContent(entries, path, content)
+      : createFile(entries, path, content);
+
+  return result.ok ? result.entries : entries;
+}
+
 /**
  * 把專案內容的變更同步進 WebContainer 的檔案系統，交給裡面的 Vite 熱更新。
  *
@@ -55,6 +66,24 @@ export function useProjectSync({ fileSystem: source }: UseProjectSyncOptions) {
     synced = projectStore.entries;
 
     return toFileSystemTree(synced.files, synced.folders);
+  }
+
+  /**
+   * 把 WebContainer 內產生的檔案（例如安裝後寫出的 lockfile）收進專案。
+   * 它本來就在檔案系統裡，所以同時記進基準：不會被當成差異再寫回去一次。
+   */
+  function adoptFile(path: string, content: string) {
+    // 內容與專案裡的相同（例如草稿還原後重新安裝出一樣的 lockfile）就不必再動
+    if (projectStore.files.some(file => file.path === path && file.content === content)) return;
+
+    // 基準的更新排進佇列：進行中的那一輪寫入結束時會覆寫基準，直接改會被它蓋掉
+    queue = queue.then(() => {
+      if (synced) {
+        synced = upsertFile(synced, path, content);
+      }
+    });
+
+    projectStore.setProject(upsertFile(projectStore.entries, path, content));
   }
 
   async function syncNow() {
@@ -97,5 +126,5 @@ export function useProjectSync({ fileSystem: source }: UseProjectSyncOptions) {
     fileSystem = null;
   });
 
-  return { error, takeSnapshot };
+  return { error, takeSnapshot, adoptFile };
 }

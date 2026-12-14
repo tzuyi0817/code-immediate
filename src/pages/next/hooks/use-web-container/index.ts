@@ -10,7 +10,7 @@ interface UseWebContainerOptions {
   files: MaybeRefOrGetter<FileSystemTree>;
 }
 
-const LOCKFILE_PATH = 'pnpm-lock.yaml';
+export const LOCKFILE_PATH = 'pnpm-lock.yaml';
 /** 輸出只供原型顯示進度（正式的終端機在第三期），保留最後這麼多段即可 */
 const MAX_OUTPUT_CHUNKS = 200;
 
