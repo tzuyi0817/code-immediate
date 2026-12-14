@@ -19,6 +19,12 @@ export class NextPage {
     await this.page.goto('/next');
   }
 
+  /** 從檔案樹開啟檔案，並等編輯器顯示它 */
+  async openFile(name: string) {
+    await this.page.getByRole('navigation', { name: 'Files' }).getByRole('button', { name, exact: true }).click();
+    await this.page.getByRole('tab', { name, selected: true }).waitFor();
+  }
+
   /** 等到預覽 iframe 出現，代表 dev server 已就緒 */
   async waitForPreview() {
     await this.previewFrame.waitFor({ state: 'visible', timeout: BOOT_TIMEOUT });

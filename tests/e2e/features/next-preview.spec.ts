@@ -57,10 +57,11 @@ test.describe('/next：WebContainer 開機與預覽', () => {
     expect(await nextPage.isCrossOriginIsolated()).toBe(true);
   });
 
-  test('假設 A5（部分）：COEP credentialless 下，Shiki 與 jsdelivr 的資源仍能載入', async ({ page }) => {
+  test('假設 A5：COEP credentialless 下，Shiki、jsdelivr 與 Monaco worker 都能載入', async ({ page }) => {
     const nextPage = new NextPage(page);
     const failedRequests: string[] = [];
     const blockedMessages: string[] = [];
+    const pageErrors: string[] = [];
 
     page.on('requestfailed', request => {
       failedRequests.push(`${request.url()} ${request.failure()?.errorText ?? ''}`);
@@ -68,17 +69,43 @@ test.describe('/next：WebContainer 開機與預覽', () => {
     page.on('console', message => {
       if (COEP_BLOCKED_PATTERN.test(message.text())) blockedMessages.push(message.text());
     });
+    // worker 載入失敗時，Monaco 會讓一個 Event 成為未捕捉的錯誤
+    page.on('pageerror', error => pageErrors.push(String(error)));
 
     const typescriptFromCdn = page.waitForResponse(response => {
       return response.url().startsWith('https://cdn.jsdelivr.net/npm/typescript') && response.ok();
     });
+    // 同一個檔名會先被主執行緒當成一般模組匯入一次，真正的 worker 腳本請求要看 sec-fetch-dest
+    const waitForWorker = (name: string) => {
+      return page.waitForResponse(async response => {
+        if (!response.url().includes(name)) return false;
+
+        const headers = await response.request().allHeaders();
+
+        return headers['sec-fetch-dest'] === 'worker';
+      });
+    };
+    const editorWorker = waitForWorker('editor.worker');
+    const tsWorker = waitForWorker('ts.worker');
 
     await nextPage.goto();
     await typescriptFromCdn;
     // main.ts 在 initMonacoEditor（含 Shiki 高亮器）完成後才掛載 app，頁面出現即代表初始化成功
     await expect(nextPage.main).toBeVisible();
 
+    // 開啟 JavaScript 檔才會建立 editor worker 與 ts worker
+    await nextPage.openFile('main.js');
+
+    expect((await editorWorker).headers()['cross-origin-embedder-policy']).toBe('credentialless');
+    expect((await tsWorker).headers()['cross-origin-embedder-policy']).toBe('credentialless');
+    // 語法檢查由 ts worker 提供：寫一個型別錯誤，出現錯誤標記就代表 worker 真的在運作
+    await page.locator('.monaco-editor .view-lines').click();
+    await page.keyboard.press('ControlOrMeta+Home');
+    await page.keyboard.type('const broken = ;\n');
+    await expect(page.locator('.monaco-editor .squiggly-error').first()).toBeVisible();
+
     expect(failedRequests.filter(entry => !entry.includes('webcontainer'))).toEqual([]);
     expect(blockedMessages).toEqual([]);
+    expect(pageErrors).toEqual([]);
   });
 });
