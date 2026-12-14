@@ -4,6 +4,8 @@ import { useProjectStore } from '@/store';
 import { getFileIcon } from '@/utils/file-icon';
 import { getBaseName, getDirName } from '@/utils/project-path';
 
+defineOptions({ name: 'EditorTabs' });
+
 const projectStore = useProjectStore();
 
 const tabs = computed(() => {

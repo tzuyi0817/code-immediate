@@ -174,4 +174,71 @@ describe('Next 頁面', () => {
 
     expect(WebContainer.boot).toHaveBeenCalledTimes(2);
   });
+
+  describe('切換樣板', () => {
+    it('專案原樣未動時，選擇樣板直接取代整個專案並重新開機', async () => {
+      const { webContainer, user } = setup();
+
+      await screen.findByRole('treeitem', { name: 'pnpm-lock.yaml' });
+      expect(screen.getByRole('button', { name: 'ES6', pressed: true })).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Vue' }));
+
+      expect(screen.queryByRole('button', { name: 'Replace' })).not.toBeInTheDocument();
+      expect(await screen.findByRole('treeitem', { name: 'App.vue' })).toBeInTheDocument();
+      expect(screen.queryByRole('treeitem', { name: 'counter.js' })).not.toBeInTheDocument();
+
+      await waitFor(() => expect(WebContainer.boot).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(webContainer.teardown).toHaveBeenCalledTimes(1));
+      await waitFor(() => {
+        expect(webContainer.mount).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            'package.json': { file: { contents: expect.stringContaining('"vue"') } },
+          }),
+        );
+      });
+      expect(await screen.findByRole('button', { name: 'Vue', pressed: true })).toBeInTheDocument();
+    });
+
+    it('有未存檔的變更時先以彈窗確認；取消則專案與 WebContainer 都不動', async () => {
+      const { webContainer, user } = setup();
+
+      await screen.findByRole('treeitem', { name: 'pnpm-lock.yaml' });
+      useProjectStore().createFile('src/extra.js', 'changed');
+
+      await user.click(screen.getByRole('button', { name: 'React' }));
+      await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+
+      expect(screen.getByRole('treeitem', { name: 'extra.js' })).toBeInTheDocument();
+      expect(WebContainer.boot).toHaveBeenCalledTimes(1);
+      expect(webContainer.teardown).not.toHaveBeenCalled();
+    });
+
+    it('確認後取代整個專案、關閉所有分頁並重新開機', async () => {
+      const { user } = setup();
+      const store = useProjectStore();
+
+      await screen.findByRole('treeitem', { name: 'pnpm-lock.yaml' });
+      store.createFile('src/extra.js', 'changed');
+      store.setActivePath('src/extra.js');
+
+      await user.click(screen.getByRole('button', { name: 'React' }));
+      await user.click(await screen.findByRole('button', { name: 'Replace' }));
+
+      expect(await screen.findByRole('treeitem', { name: 'App.tsx' })).toBeInTheDocument();
+      expect(screen.queryByRole('treeitem', { name: 'extra.js' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+      await waitFor(() => expect(WebContainer.boot).toHaveBeenCalledTimes(2));
+    });
+
+    it('瀏覽器不支援預覽時仍可切換樣板，但不嘗試開機', async () => {
+      const { user } = setup({ isolated: false });
+
+      await screen.findByRole('treeitem', { name: 'counter.js' });
+      await user.click(screen.getByRole('button', { name: 'Vue' }));
+
+      expect(await screen.findByRole('treeitem', { name: 'App.vue' })).toBeInTheDocument();
+      expect(WebContainer.boot).not.toHaveBeenCalled();
+    });
+  });
 });

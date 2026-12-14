@@ -22,3 +22,30 @@ export const DEFAULT_PROJECT_TEMPLATE: ProjectTemplate = 'ES6';
 export function createTemplateEntries(template: ProjectTemplate): ProjectEntries {
   return { files: PROJECT_TEMPLATES[template].map(file => ({ ...file })), folders: [] };
 }
+
+/**
+ * 找出與專案內容原樣相同的樣板；有任何增刪改（含多出的空資料夾）就回傳 null。
+ * `ignoredPaths` 是不算變更的檔案，例如安裝後才出現的 lockfile。
+ *
+ * 以內容比對而不另外記「有沒有改過」：重新整理後從草稿還原的專案也能得到一樣的答案，
+ * 改了又改回去的也不會被當成有變更。
+ */
+export function findUnchangedTemplate(
+  { files, folders }: ProjectEntries,
+  ignoredPaths: readonly string[] = [],
+): ProjectTemplate | null {
+  if (folders.length > 0) return null;
+
+  const paths = files.filter(file => !ignoredPaths.includes(file.path));
+  const contents = new Map(paths.map(file => [file.path, file.content]));
+
+  for (const [name, templateFiles] of Object.entries(PROJECT_TEMPLATES)) {
+    if (templateFiles.length !== contents.size) continue;
+
+    if (templateFiles.every(file => contents.get(file.path) === file.content)) {
+      return name as ProjectTemplate;
+    }
+  }
+
+  return null;
+}

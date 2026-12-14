@@ -63,6 +63,11 @@ export class NextPage {
     await this.page.keyboard.press(`${isMac ? 'Meta' : 'Control'}+${key}`);
   }
 
+  /** 樣板選單裡指定名稱的按鈕 */
+  templateButton(name: string) {
+    return this.page.getByRole('group', { name: 'Templates' }).getByRole('button', { name, exact: true });
+  }
+
   /** 等到目前的專案內容已寫進瀏覽器的草稿暫存 */
   async waitForDraftSaved() {
     await this.page.locator('main[data-draft="saved"]').waitFor();

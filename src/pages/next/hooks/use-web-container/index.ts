@@ -117,10 +117,23 @@ export function useWebContainer({ files }: UseWebContainerOptions) {
     }
   }
 
+  /**
+   * 關閉目前的實例後重新走一次完整流程，不論現在進行到哪一步。
+   * 整個專案被換掉（例如切換樣板）時使用：依賴不同了，只同步檔案不夠，必須重新安裝。
+   */
+  function restart() {
+    // 先讓進行中的那一輪過期，它殘留的回呼才不會把關閉實例誤判成失敗
+    runId += 1;
+    resetWebContainer();
+    status.value = 'idle';
+
+    return start();
+  }
+
   onUnmounted(() => {
     runId += 1;
     resetWebContainer();
   });
 
-  return { status, previewUrl, error, output, lockfile, fileSystem, start };
+  return { status, previewUrl, error, output, lockfile, fileSystem, start, restart };
 }

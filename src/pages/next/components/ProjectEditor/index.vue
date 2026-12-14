@@ -3,6 +3,8 @@ import { onMounted, useTemplateRef } from 'vue';
 import { useProjectStore } from '@/store';
 import { useProjectEditor } from '../../hooks/use-project-editor';
 
+defineOptions({ name: 'ProjectEditor' });
+
 const projectStore = useProjectStore();
 const { mount } = useProjectEditor();
 

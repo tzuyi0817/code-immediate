@@ -224,4 +224,43 @@ describe('useWebContainer', () => {
     );
     expect(second.status.value).toBe('starting');
   });
+
+  it('restart 會關閉目前的實例，並以當下的檔案重新開機', async () => {
+    let current: FileSystemTree = { 'old.js': { file: { contents: '' } } };
+    const { start, restart, container, emit, status, previewUrl, lockfile } = setup({}, () => current);
+
+    await start();
+    emit('server-ready', 5173, FAKE_PREVIEW_URL);
+    expect(status.value).toBe('ready');
+
+    current = { 'new.js': { file: { contents: '' } } };
+    const restarted = restart();
+
+    expect(status.value).toBe('booting');
+    expect(previewUrl.value).toBeNull();
+    expect(lockfile.value).toBeNull();
+
+    await restarted;
+
+    expect(container.teardown).toHaveBeenCalledTimes(1);
+    expect(WebContainer.boot).toHaveBeenCalledTimes(2);
+    expect(container.mount).toHaveBeenLastCalledWith({ 'new.js': { file: { contents: '' } } });
+    expect(status.value).toBe('starting');
+  });
+
+  it('restart 之後，上一輪流程殘留的事件不再更新狀態', async () => {
+    const { start, restart, emit, status, previewUrl } = setup();
+
+    await start();
+
+    const restarted = restart();
+
+    // 這時新的一輪還沒註冊監聽，收到事件的只有上一輪留下的監聽
+    emit('server-ready', 5173, FAKE_PREVIEW_URL);
+
+    expect(status.value).toBe('booting');
+    expect(previewUrl.value).toBeNull();
+
+    await restarted;
+  });
 });

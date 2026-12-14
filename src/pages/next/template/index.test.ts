@@ -1,5 +1,11 @@
 import { isValidPath } from '@/utils/project-path';
-import { createTemplateEntries, DEFAULT_PROJECT_TEMPLATE, PROJECT_TEMPLATES, type ProjectTemplate } from '.';
+import {
+  createTemplateEntries,
+  DEFAULT_PROJECT_TEMPLATE,
+  findUnchangedTemplate,
+  PROJECT_TEMPLATES,
+  type ProjectTemplate,
+} from '.';
 import type { ProjectFile } from '@/types/project';
 
 const TEMPLATE_NAMES = Object.keys(PROJECT_TEMPLATES) as ProjectTemplate[];
@@ -89,5 +95,47 @@ describe('專案樣板', () => {
 
     expect(first.files).toEqual(second.files);
     expect(first.files[0]).not.toBe(second.files[0]);
+  });
+
+  describe('findUnchangedTemplate', () => {
+    it.each(TEMPLATE_NAMES)('內容與 %s 樣板原樣相同時回傳它的名稱', name => {
+      expect(findUnchangedTemplate(createTemplateEntries(name))).toBe(name);
+    });
+
+    it('檔案順序不同仍視為相同', () => {
+      const { files } = createTemplateEntries('Vue');
+
+      expect(findUnchangedTemplate({ files: files.toReversed(), folders: [] })).toBe('Vue');
+    });
+
+    it('略過指定的路徑（例如安裝後才出現的 lockfile）', () => {
+      const { files } = createTemplateEntries('React');
+      const entries = { files: [...files, { path: 'pnpm-lock.yaml', content: 'lock' }], folders: [] };
+
+      expect(findUnchangedTemplate(entries)).toBeNull();
+      expect(findUnchangedTemplate(entries, ['pnpm-lock.yaml'])).toBe('React');
+    });
+
+    it.each([
+      [
+        '改了檔案內容',
+        (files: readonly ProjectFile[]) => ({
+          files: files.map(file => ({ ...file, content: `${file.content} ` })),
+          folders: [],
+        }),
+      ],
+      [
+        '多了檔案',
+        (files: readonly ProjectFile[]) => ({ files: [...files, { path: 'extra.js', content: '' }], folders: [] }),
+      ],
+      ['少了檔案', (files: readonly ProjectFile[]) => ({ files: files.slice(1), folders: [] })],
+      ['多了空資料夾', (files: readonly ProjectFile[]) => ({ files, folders: ['empty'] })],
+    ])('%s時回傳 null', (_label, change) => {
+      expect(findUnchangedTemplate(change(createTemplateEntries('ES6').files))).toBeNull();
+    });
+
+    it('空專案回傳 null', () => {
+      expect(findUnchangedTemplate({ files: [], folders: [] })).toBeNull();
+    });
   });
 });

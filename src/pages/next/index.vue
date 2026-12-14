@@ -1,15 +1,21 @@
 <script setup lang="ts">
-import { computed, onMounted, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useProjectStore } from '@/store';
 import EditorTabs from './components/EditorTabs/index.vue';
 import FileTree from './components/FileTree/index.vue';
 import GithubLoginPrototype from './components/GithubLoginPrototype/index.vue';
 import ProjectEditor from './components/ProjectEditor/index.vue';
+import TemplateMenu from './components/TemplateMenu/index.vue';
 import { useProjectDraft } from './hooks/use-project-draft';
 import { useProjectSync } from './hooks/use-project-sync';
 import { LOCKFILE_PATH, useWebContainer, type WebContainerStatus } from './hooks/use-web-container';
 import { isWebContainerSupported } from './hooks/use-web-container/support';
-import { createTemplateEntries, DEFAULT_PROJECT_TEMPLATE } from './template';
+import {
+  createTemplateEntries,
+  DEFAULT_PROJECT_TEMPLATE,
+  findUnchangedTemplate,
+  type ProjectTemplate,
+} from './template';
 
 const STATUS_LABELS: Record<WebContainerStatus, string> = {
   idle: 'Waiting to start…',
@@ -26,11 +32,18 @@ const ANSI_PATTERN = new RegExp(String.raw`${ESCAPE}\[[\d;?]*[a-z]`, 'gi');
 
 const isSupported = isWebContainerSupported();
 const projectStore = useProjectStore();
-const { status, previewUrl, error, output, lockfile, fileSystem, start } = useWebContainer({
+const { status, previewUrl, error, output, lockfile, fileSystem, start, restart } = useWebContainer({
   files: () => takeSnapshot(),
 });
 const { takeSnapshot, adoptFile } = useProjectSync({ fileSystem });
 const { status: draftStatus, restore: restoreDraft } = useProjectDraft();
+/** 草稿還原完、專案內容確定之後才能切換樣板，否則還原會把剛選的樣板蓋掉 */
+const isProjectReady = ref(false);
+
+/** 專案與哪一份樣板原樣相同；lockfile 是安裝產生的，不算使用者的變更 */
+const unchangedTemplate = computed(() => findUnchangedTemplate(projectStore.entries, [LOCKFILE_PATH]));
+/** 雲端存檔接上之前，「未存檔的變更」指的是與樣板原樣不同 */
+const isDirty = computed(() => projectStore.files.length > 0 && unchangedTemplate.value === null);
 
 const latestOutput = computed(() => {
   const lines = output.value.map(chunk => chunk.replaceAll(ANSI_PATTERN, '').trim());
@@ -44,6 +57,13 @@ function closeInitLoading() {
   if (!(loadingBox instanceof HTMLElement)) return;
 
   loadingBox.style.display = 'none';
+}
+
+/** 以樣板取代整個專案；依賴跟著換了，所以重新開機安裝，而不是只同步檔案 */
+function replaceProject(template: ProjectTemplate) {
+  projectStore.setProject(createTemplateEntries(template));
+
+  if (isSupported) restart();
 }
 
 watch(lockfile, content => {
@@ -61,6 +81,8 @@ onMounted(async () => {
     projectStore.setProject(createTemplateEntries(DEFAULT_PROJECT_TEMPLATE));
   }
 
+  isProjectReady.value = true;
+
   if (isSupported) start();
 });
 </script>
@@ -74,6 +96,13 @@ onMounted(async () => {
     <h1 class="sr-only">Code Immediate Next</h1>
 
     <github-login-prototype />
+
+    <template-menu
+      :current="unchangedTemplate"
+      :is-dirty="isDirty"
+      :disabled="!isProjectReady"
+      @select="replaceProject"
+    />
 
     <div class="flex min-h-0 flex-1">
       <file-tree class="w-60 shrink-0" />
