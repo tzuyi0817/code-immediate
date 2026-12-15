@@ -1,4 +1,10 @@
 @layer components {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(106 114 130 / 0.6) transparent;
+  }
+
+  /* 以下只對還不支援 scrollbar-width／scrollbar-color 的瀏覽器生效（Safari 18.2 之前） */
   ::-webkit-scrollbar {
     width: 4px;
     height: 4px;

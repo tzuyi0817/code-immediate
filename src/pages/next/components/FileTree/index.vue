@@ -89,7 +89,7 @@ function onCreate(path: string) {
     <ul
       role="tree"
       aria-label="Project files"
-      class="min-h-0 flex-1 scrollbar-thin overflow-y-auto pt-1 pb-2 empty:hidden"
+      class="min-h-0 flex-1 overflow-y-auto pt-1 pb-2 empty:hidden"
     >
       <file-tree-node
         v-for="node in tree"
