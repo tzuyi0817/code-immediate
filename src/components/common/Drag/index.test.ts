@@ -86,4 +86,22 @@ describe('Drag 元件', () => {
     await fireEvent.mouseUp(document, { clientX: 0, clientY: 20 });
     expect(flagStore.isStartDrag).toBeFalsy();
   });
+
+  it('thin 時改用細分隔線的樣式', () => {
+    renderComponent(Drag, { props: { direction: 'x', thin: true } });
+
+    const drag = screen.getByTitle('drag');
+
+    expect(drag).toHaveClass('bg-divider', 'w-1', 'cursor-col-resize');
+    expect(drag).not.toHaveClass('code-drag');
+  });
+
+  it.each([
+    { direction: 'x', expanded: 'after:-inset-x-[3px]', flush: 'after:inset-y-0' },
+    { direction: 'y', expanded: 'after:-inset-y-[3px]', flush: 'after:inset-x-0' },
+  ] as const)('thin 的可點擊範圍只往線的兩側擴，不沿著線凸出容器（$direction）', ({ direction, expanded, flush }) => {
+    renderComponent(Drag, { props: { direction, thin: true } });
+
+    expect(screen.getByTitle('drag')).toHaveClass(expanded, flush);
+  });
 });

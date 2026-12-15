@@ -47,7 +47,7 @@ function onCreate(path: string) {
 <template>
   <nav
     aria-label="Files"
-    class="border-divider bg-panel flex flex-col overflow-hidden border-r-2 text-gray-300 select-none"
+    class="bg-panel flex flex-col overflow-hidden text-gray-300 select-none"
   >
     <div
       class="border-divider flex h-10 shrink-0 items-center justify-between border-b-2 bg-black pr-2 pl-3 text-[11px] font-bold tracking-[0.12em] text-gray-400 uppercase"

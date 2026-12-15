@@ -63,6 +63,21 @@ export class NextPage {
     await this.page.keyboard.press(`${isMac ? 'Meta' : 'Control'}+${key}`);
   }
 
+  /** 把分隔線（由左數起第幾條）水平拖曳指定的距離 */
+  async dragDivider(index: number, deltaX: number) {
+    const box = await this.page.getByTitle('drag').nth(index).boundingBox();
+
+    if (!box) throw new Error(`找不到第 ${index} 條分隔線`);
+
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+
+    await this.page.mouse.move(x, y);
+    await this.page.mouse.down();
+    await this.page.mouse.move(x + deltaX, y, { steps: 10 });
+    await this.page.mouse.up();
+  }
+
   /** 樣板選單裡指定名稱的按鈕 */
   templateButton(name: string) {
     return this.page.getByRole('group', { name: 'Templates' }).getByRole('button', { name, exact: true });

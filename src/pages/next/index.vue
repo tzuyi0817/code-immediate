@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
-import { useProjectStore } from '@/store';
+import { Drag } from '@/components/common';
+import { useFlagStore, useProjectStore } from '@/store';
 import EditorTabs from './components/EditorTabs/index.vue';
 import FileTree from './components/FileTree/index.vue';
 import GithubLoginPrototype from './components/GithubLoginPrototype/index.vue';
@@ -29,9 +30,18 @@ const STATUS_LABELS: Record<WebContainerStatus, string> = {
 const ESCAPE = String.fromCodePoint(27);
 /** 終端機控制序列（顏色、游標移動）；原型只顯示純文字進度，正式的終端機在第三期 */
 const ANSI_PATTERN = new RegExp(String.raw`${ESCAPE}\[[\d;?]*[a-z]`, 'gi');
+const WIDTH_UNIT = 'vw';
+/** 每一欄至少保留的寬度（vw） */
+const MIN_COLUMN_WIDTH = 10;
+/** 檔案樹右側的分隔線：兩邊此消彼長，總寬不變，所以只需要擋下限 */
+const TREE_LIMIT = { min: MIN_COLUMN_WIDTH, max: 100 };
 
 const isSupported = isWebContainerSupported();
 const projectStore = useProjectStore();
+const flagStore = useFlagStore();
+/** 檔案樹與編輯器的寬度；預覽佔剩下的空間，所以不另外記 */
+const treeWidth = ref(`18${WIDTH_UNIT}`);
+const editorWidth = ref(`41${WIDTH_UNIT}`);
 const { status, previewUrl, error, output, lockfile, fileSystem, start, restart } = useWebContainer({
   files: () => takeSnapshot(),
 });
@@ -42,8 +52,15 @@ const isProjectReady = ref(false);
 
 /** 專案與哪一份樣板原樣相同；lockfile 是安裝產生的，不算使用者的變更 */
 const unchangedTemplate = computed(() => findUnchangedTemplate(projectStore.entries, [LOCKFILE_PATH]));
+
 /** 雲端存檔接上之前，「未存檔的變更」指的是與樣板原樣不同 */
 const isDirty = computed(() => projectStore.files.length > 0 && unchangedTemplate.value === null);
+
+/** 預覽左側的分隔線：只改編輯器的寬度，上限是扣掉檔案樹後還留得下預覽的下限 */
+const editorLimit = computed(() => ({
+  min: MIN_COLUMN_WIDTH,
+  max: 100 - MIN_COLUMN_WIDTH - Number(treeWidth.value.slice(0, -WIDTH_UNIT.length)),
+}));
 
 const latestOutput = computed(() => {
   const lines = output.value.map(chunk => chunk.replaceAll(ANSI_PATTERN, '').trim());
@@ -105,15 +122,38 @@ onMounted(async () => {
     />
 
     <div class="flex min-h-0 flex-1">
-      <file-tree class="w-60 shrink-0" />
+      <file-tree
+        class="shrink-0"
+        :style="{ width: treeWidth }"
+      />
+
+      <drag
+        v-model:drag-a="treeWidth"
+        v-model:drag-b="editorWidth"
+        class="shrink-0"
+        direction="x"
+        thin
+        :unit="WIDTH_UNIT"
+        :limit="TREE_LIMIT"
+      />
 
       <section
         aria-label="Editor"
-        class="border-divider flex min-w-0 flex-1 flex-col border-r-2"
+        class="flex min-w-0 shrink-0 flex-col"
+        :style="{ width: editorWidth }"
       >
         <editor-tabs />
         <project-editor class="min-h-0 flex-1" />
       </section>
+
+      <drag
+        v-model:drag-a="editorWidth"
+        class="shrink-0"
+        direction="x"
+        thin
+        :unit="WIDTH_UNIT"
+        :limit="editorLimit"
+      />
 
       <section
         aria-label="Preview"
@@ -153,7 +193,7 @@ onMounted(async () => {
           title="Preview"
           data-testid="preview-frame"
           allow="cross-origin-isolated"
-          class="w-full flex-1 border-0 bg-white"
+          :class="['w-full flex-1 border-0 bg-white', { 'pointer-events-none': flagStore.isStartDrag }]"
         ></iframe>
 
         <div

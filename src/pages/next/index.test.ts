@@ -1,5 +1,5 @@
 import userEvent from '@testing-library/user-event';
-import { screen, waitFor, within } from '@testing-library/vue';
+import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import { WebContainer } from '@webcontainer/api';
 import { useProjectStore } from '@/store';
 import {
@@ -38,6 +38,17 @@ function setup({ isolated = true, processes }: SetupOptions = {}) {
 /** Monaco 自己也會放 role="alert" 的播報元素，預覽區的訊息要限定在這個區域內找 */
 function getPreview() {
   return screen.getByRole('region', { name: 'Preview' });
+}
+
+/** 把分隔線水平拖曳指定的距離後放開；useDrag 以滑鼠位移佔螢幕寬度的比例換算 */
+async function dragHandle(handle: HTMLElement, movementX: number) {
+  await fireEvent.mouseDown(handle);
+  await fireEvent.mouseMove(document, { movementX });
+  await fireEvent.mouseUp(document);
+}
+
+function getWidth(element: HTMLElement) {
+  return Number(element.style.width.replace('vw', ''));
 }
 
 describe('Next 頁面', () => {
@@ -239,6 +250,87 @@ describe('Next 頁面', () => {
 
       expect(await screen.findByRole('treeitem', { name: 'App.vue' })).toBeInTheDocument();
       expect(WebContainer.boot).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('欄寬拖曳', () => {
+    const SCREEN_WIDTH = 1000;
+    /** 檔案樹與編輯器的預設寬度（vw） */
+    const TREE_WIDTH = 18;
+    const EDITOR_WIDTH = 41;
+
+    function setupColumns() {
+      vi.spyOn(globalThis.screen, 'width', 'get').mockReturnValue(SCREEN_WIDTH);
+
+      const context = setup();
+      const [treeHandle, previewHandle] = screen.getAllByTitle('drag');
+
+      if (!treeHandle || !previewHandle) throw new Error('找不到分隔線');
+
+      return {
+        ...context,
+        treeHandle,
+        previewHandle,
+        tree: screen.getByRole('navigation', { name: 'Files' }),
+        editor: screen.getByRole('region', { name: 'Editor' }),
+      };
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('檔案樹與編輯器各有預設寬度，預覽佔剩下的空間', () => {
+      const { tree, editor } = setupColumns();
+
+      expect(getWidth(tree)).toBe(TREE_WIDTH);
+      expect(getWidth(editor)).toBe(EDITOR_WIDTH);
+      expect(getPreview().style.width).toBe('');
+    });
+
+    it('拖曳檔案樹右側的分隔線，檔案樹變寬、編輯器等量變窄', async () => {
+      const { tree, editor, treeHandle } = setupColumns();
+
+      await dragHandle(treeHandle, 50);
+
+      expect(getWidth(tree)).toBeCloseTo(TREE_WIDTH + 5);
+      expect(getWidth(editor)).toBeCloseTo(EDITOR_WIDTH - 5);
+    });
+
+    it('拖曳預覽左側的分隔線，只改變編輯器的寬度', async () => {
+      const { tree, editor, previewHandle } = setupColumns();
+
+      await dragHandle(previewHandle, -100);
+
+      expect(getWidth(editor)).toBeCloseTo(EDITOR_WIDTH - 10);
+      expect(getWidth(tree)).toBe(TREE_WIDTH);
+    });
+
+    it('任何一欄都不會被拖到小於下限', async () => {
+      const { tree, editor, treeHandle, previewHandle } = setupColumns();
+
+      await dragHandle(treeHandle, -90);
+      expect(getWidth(tree)).toBe(TREE_WIDTH);
+
+      await dragHandle(previewHandle, 320);
+
+      // 編輯器再寬下去，預覽就會小於下限
+      expect(getWidth(editor)).toBe(EDITOR_WIDTH);
+    });
+
+    it('拖曳期間預覽的 iframe 不攔截滑鼠事件，放開後恢復', async () => {
+      const { emit, treeHandle } = setupColumns();
+
+      await screen.findByText('Starting dev server…');
+      emit('server-ready', 5173, FAKE_PREVIEW_URL);
+
+      const frame = await screen.findByTitle('Preview');
+
+      await fireEvent.mouseDown(treeHandle);
+      expect(frame).toHaveClass('pointer-events-none');
+
+      await fireEvent.mouseUp(document);
+      expect(frame).not.toHaveClass('pointer-events-none');
     });
   });
 });
