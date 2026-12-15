@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, useTemplateRef, watch } from 'vue';
+import { HorizontalScroll } from '@/components/common';
 import { useProjectStore } from '@/store';
 import { getFileIcon } from '@/utils/file-icon';
 import { getBaseName, getDirName } from '@/utils/project-path';
@@ -35,72 +36,66 @@ function revealActiveTab() {
   activeTab?.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
-/** 一般滑鼠只有垂直滾輪，在分頁列上滾動時改成左右捲；觸控板的水平滑動瀏覽器本來就會處理 */
-function onWheel({ currentTarget, deltaX, deltaY }: WheelEvent) {
-  if (!(currentTarget instanceof HTMLElement) || Math.abs(deltaY) <= Math.abs(deltaX)) return;
-
-  currentTarget.scrollLeft += deltaY;
-}
-
 watch(() => projectStore.activePath, revealActiveTab, { flush: 'post' });
 
 onMounted(revealActiveTab);
 </script>
 
 <template>
-  <div
-    ref="tablistRef"
-    role="tablist"
-    aria-label="Open files"
-    class="border-divider flex h-10 shrink-0 scrollbar-thin [scrollbar-color:transparent_transparent] overflow-x-auto border-b-2 bg-black focus-within:[scrollbar-color:rgb(255_255_255/0.3)_transparent] hover:[scrollbar-color:rgb(255_255_255/0.3)_transparent]"
-    @wheel.passive="onWheel"
-  >
+  <horizontal-scroll class="border-divider h-10 shrink-0 border-b-2 bg-black">
     <div
-      v-for="tab in tabs"
-      :key="tab.path"
-      role="presentation"
-      :class="[
-        'group flex shrink-0 items-center gap-1 border-b-2 pr-1.5 text-[13px] transition-colors',
-        tab.isActive
-          ? 'border-primary bg-editor text-white'
-          : 'border-transparent text-gray-400 hover:bg-white/6 hover:text-gray-200',
-      ]"
+      ref="tablistRef"
+      role="tablist"
+      aria-label="Open files"
+      class="flex h-full"
     >
-      <button
-        type="button"
-        role="tab"
-        class="no-scale flex h-full items-center gap-1.5 pr-1 pl-3"
-        :aria-selected="tab.isActive"
-        :aria-label="tab.hint ? `${tab.name} ${tab.hint}` : tab.name"
-        :title="tab.path"
-        @click="projectStore.setActivePath(tab.path)"
-      >
-        <font-awesome-icon
-          :icon="tab.icon.icon"
-          :class="['text-[13px]', tab.icon.colorClass]"
-        />
-
-        <span>{{ tab.name }}</span>
-
-        <span
-          v-if="tab.hint"
-          class="text-[11px] text-gray-500"
-        >
-          {{ tab.hint }}
-        </span>
-      </button>
-
-      <button
-        type="button"
+      <div
+        v-for="tab in tabs"
+        :key="tab.path"
+        role="presentation"
         :class="[
-          'btn-icon size-5 text-[11px] group-focus-within:opacity-100 group-hover:opacity-100',
-          { 'opacity-0': !tab.isActive },
+          'group flex shrink-0 items-center gap-1 border-b-2 pr-1.5 text-[13px] transition-colors',
+          tab.isActive
+            ? 'border-primary bg-editor text-white'
+            : 'border-transparent text-gray-400 hover:bg-white/6 hover:text-gray-200',
         ]"
-        :aria-label="`Close ${tab.name}`"
-        @click="projectStore.closeFile(tab.path)"
       >
-        <font-awesome-icon icon="fa-solid fa-xmark" />
-      </button>
+        <button
+          type="button"
+          role="tab"
+          class="no-scale flex h-full items-center gap-1.5 pr-1 pl-3"
+          :aria-selected="tab.isActive"
+          :aria-label="tab.hint ? `${tab.name} ${tab.hint}` : tab.name"
+          :title="tab.path"
+          @click="projectStore.setActivePath(tab.path)"
+        >
+          <font-awesome-icon
+            :icon="tab.icon.icon"
+            :class="['text-[13px]', tab.icon.colorClass]"
+          />
+
+          <span>{{ tab.name }}</span>
+
+          <span
+            v-if="tab.hint"
+            class="text-[11px] text-gray-500"
+          >
+            {{ tab.hint }}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          :class="[
+            'btn-icon size-5 text-[11px] group-focus-within:opacity-100 group-hover:opacity-100',
+            { 'opacity-0': !tab.isActive },
+          ]"
+          :aria-label="`Close ${tab.name}`"
+          @click="projectStore.closeFile(tab.path)"
+        >
+          <font-awesome-icon icon="fa-solid fa-xmark" />
+        </button>
+      </div>
     </div>
-  </div>
+  </horizontal-scroll>
 </template>
