@@ -15,8 +15,12 @@ interface Props {
 interface Emits {
   /** 按下 Enter 送出名稱 */
   submit: [value: string];
-  /** 按下 Escape 或輸入框失去焦點 */
+  /** 按下 Escape */
   cancel: [];
+  /** 輸入框失去焦點 */
+  blur: [];
+  /** 輸入框取得焦點 */
+  focus: [];
 }
 
 const { initialValue = '', label } = defineProps<Props>();
@@ -29,6 +33,27 @@ function initialize() {
   value.value = initialValue;
   inputRef.value?.focus();
   inputRef.value?.select();
+}
+
+/** 輸入法選字時的 Enter／Escape 是在確認或取消選字，不是送出或關閉 */
+function isImeKey(event: KeyboardEvent) {
+  // Safari 這次 keydown 的 key 已是 'Enter'，只有 keyCode 仍是 229，無法改用 key 判斷
+  // eslint-disable-next-line unicorn/prefer-keyboard-event-key
+  return event.isComposing || event.keyCode === 229;
+}
+
+function onEnter(event: KeyboardEvent) {
+  if (isImeKey(event)) return;
+
+  event.preventDefault();
+  emit('submit', value.value);
+}
+
+function onEscape(event: KeyboardEvent) {
+  if (isImeKey(event)) return;
+
+  event.preventDefault();
+  emit('cancel');
 }
 
 watch(() => label, initialize);
@@ -50,9 +75,10 @@ onMounted(initialize);
       ]"
       :aria-label="label"
       :aria-invalid="Boolean(error)"
-      @keydown.enter.prevent="emit('submit', value)"
-      @keydown.esc.prevent="emit('cancel')"
-      @blur="emit('cancel')"
+      @keydown.enter="onEnter"
+      @keydown.esc="onEscape"
+      @blur="emit('blur')"
+      @focus="emit('focus')"
     />
     <p
       v-if="error"

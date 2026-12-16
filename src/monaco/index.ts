@@ -9,13 +9,52 @@ import { loadWASM } from 'onigasm';
 import { IS_TEST_MODE } from '@/constants/common';
 import { GRAMMAR_PLIST, GRAMMAR_SCOPE_NAME_MAP, type GrammarScope } from '@/constants/grammar';
 import { VUE_COMPILER_TARGET } from '@/constants/template';
+import { createLatestResource, type Disposable } from '@/utils/latest-resource';
 import { pinDependencyVersions } from '@/utils/package-version';
 import { WORKER_INIT, WORKER_READY, type CreateData } from '@/workers/protocol';
 import VueWorker from '@/workers/vue.worker.ts?worker';
 import type { WorkerLanguageService } from '@volar/monaco/worker';
 import type { languages as MonacoLanguages } from 'monaco-editor';
 
+interface ProjectLanguageServiceOptions {
+  /** 專案 tsconfig.json 的 compilerOptions，蓋在編輯器的預設值之上 */
+  compilerOptions?: Record<string, unknown>;
+  /** 專案 package.json 宣告的套件版本，決定從 CDN 抓哪一版的型別 */
+  dependencies?: Record<string, string>;
+}
+
+/** 由同一個語言服務處理的語言 */
+const PROJECT_LANGUAGES = ['vue', 'typescript', 'javascript', 'tsx', 'jsx'];
+
+/** `tsx` / `jsx` 是自行註冊的語言，括號配對與註解快捷鍵要另外設定 */
+const SCRIPT_LANGUAGE_CONFIGURATION: MonacoLanguages.LanguageConfiguration = {
+  comments: { lineComment: '//', blockComment: ['/*', '*/'] },
+  brackets: [
+    ['{', '}'],
+    ['[', ']'],
+    ['(', ')'],
+  ],
+  autoClosingPairs: [
+    { open: '{', close: '}' },
+    { open: '[', close: ']' },
+    { open: '(', close: ')' },
+    { open: '"', close: '"', notIn: ['string'] },
+    { open: "'", close: "'", notIn: ['string', 'comment'] },
+    { open: '`', close: '`', notIn: ['string', 'comment'] },
+  ],
+};
+
+/** 語言服務需要讀到的檔案；lockfile、圖片之類的同步過去只是白佔 worker 的記憶體 */
+const PROJECT_SOURCE_PATTERN = /\.(?:vue|[cm]?[jt]sx?|json|css)$/;
+
+/**
+ * 舊 worker 在 providers 拆掉之後多留一會兒才關：volar 的自動插入在按鍵後 100ms 才送出請求，
+ * 拆掉時不會取消，送到已關閉的 worker 會變成未處理的 rejection。
+ */
+const RETIRED_WORKER_LIFETIME = 200;
+
 const BASE_URL = IS_TEST_MODE ? 'http://localhost:3000/' : '';
+
 const TSCONFIG = {
   compilerOptions: {
     allowJs: true,
@@ -27,6 +66,10 @@ const TSCONFIG = {
     allowImportingTsExtensions: true,
   },
 };
+
+const replaceProjectLanguageService = createLatestResource(buildProjectLanguageService);
+
+let isProjectMode = false;
 
 export async function initMonacoEditor() {
   // monaco 官方以全域變數傳遞 worker factory，且其 .d.ts 已宣告 MonacoEnvironment，
@@ -129,39 +172,6 @@ function createTsConfig(compilerOptions: Record<string, unknown> = {}): CreateDa
   };
 }
 
-interface ProjectLanguageServiceOptions {
-  /** 專案 tsconfig.json 的 compilerOptions，蓋在編輯器的預設值之上 */
-  compilerOptions?: Record<string, unknown>;
-  /** 專案 package.json 宣告的套件版本，決定從 CDN 抓哪一版的型別 */
-  dependencies?: Record<string, string>;
-}
-
-/** 由同一個語言服務處理的語言 */
-const PROJECT_LANGUAGES = ['vue', 'typescript', 'javascript', 'tsx', 'jsx'];
-
-/** `tsx` / `jsx` 是自行註冊的語言，括號配對與註解快捷鍵要另外設定 */
-const SCRIPT_LANGUAGE_CONFIGURATION: MonacoLanguages.LanguageConfiguration = {
-  comments: { lineComment: '//', blockComment: ['/*', '*/'] },
-  brackets: [
-    ['{', '}'],
-    ['[', ']'],
-    ['(', ')'],
-  ],
-  autoClosingPairs: [
-    { open: '{', close: '}' },
-    { open: '[', close: ']' },
-    { open: '(', close: ')' },
-    { open: '"', close: '"', notIn: ['string'] },
-    { open: "'", close: "'", notIn: ['string', 'comment'] },
-    { open: '`', close: '`', notIn: ['string', 'comment'] },
-  ],
-};
-
-/** 語言服務需要讀到的檔案；lockfile、圖片之類的同步過去只是白佔 worker 的記憶體 */
-const PROJECT_SOURCE_PATTERN = /\.(?:vue|[cm]?[jt]sx?|json|css)$/;
-
-let isProjectMode = false;
-
 /**
  * 專案模式（/next）的語言服務：vue、ts、js 交給同一個 volar worker，
  * `.vue` 與 `.ts` 互相 import 才解析得到彼此的型別，跳轉也才能跨檔。
@@ -169,15 +179,21 @@ let isProjectMode = false;
  * - 所有 `file://` 的 model 都同步進 worker，也就是專案內的每個檔案。
  * - Monaco 內建的 TypeScript worker 只看得到單一檔案，功能全部關掉，避免兩邊各報一次。
  * - 必須在建立任何 model 之前呼叫：旗標是同步設下的，之後 vue 語言的 onLanguage 才會讓出。
+ * - 可以重複呼叫：worker 建立時就固定了 tsconfig 與套件版本，專案設定改變（例如切換樣板）時，
+ *   以新的設定換掉整組語言服務；只有最後一次呼叫的那組會留下來。
  */
-export async function activateProjectLanguageService({
-  compilerOptions,
-  dependencies = {},
-}: ProjectLanguageServiceOptions = {}) {
-  if (isProjectMode || IS_TEST_MODE) return;
+export async function activateProjectLanguageService(options: ProjectLanguageServiceOptions = {}) {
+  if (IS_TEST_MODE) return;
 
   isProjectMode = true;
 
+  await replaceProjectLanguageService(options);
+}
+
+async function buildProjectLanguageService({
+  compilerOptions,
+  dependencies = {},
+}: ProjectLanguageServiceOptions): Promise<Disposable> {
   const { languages, editor, typescript } = await import('monaco-editor');
 
   // 內建的 TypeScript 模式在第一個 ts／js model 出現後才載入，而且只在載入當下讀一次設定，
@@ -191,6 +207,7 @@ export async function activateProjectLanguageService({
   // 查版本與啟動 worker 互不相依，不讓前者擋住後者
   const createData = pinDependencyVersions(dependencies).then(pinned => ({ tsconfig, dependencies: pinned }));
   const worker = await createVueWorker<WorkerLanguageService>(createData);
+
   const getSyncUris = () => {
     return editor
       .getModels()
@@ -198,9 +215,26 @@ export async function activateProjectLanguageService({
       .filter(uri => uri.scheme === 'file' && PROJECT_SOURCE_PATTERN.test(uri.path));
   };
 
-  volar.activateMarkers(worker, PROJECT_LANGUAGES, 'project', getSyncUris, editor);
-  volar.activateAutoInsertion(worker, PROJECT_LANGUAGES, getSyncUris, editor);
-  await volar.registerProviders(worker, PROJECT_LANGUAGES, getSyncUris, languages);
+  const disposables = [
+    volar.activateMarkers(worker, PROJECT_LANGUAGES, 'project', getSyncUris, editor),
+    volar.activateAutoInsertion(worker, PROJECT_LANGUAGES, getSyncUris, editor),
+  ];
+
+  const dispose = () => {
+    // 拆掉 markers 時會一併清空這個語言服務標出的錯誤，新的就緒後再重新標示
+    for (const disposable of disposables) disposable.dispose();
+
+    setTimeout(() => worker.dispose(), RETIRED_WORKER_LIFETIME);
+  };
+
+  try {
+    disposables.push(await volar.registerProviders(worker, PROJECT_LANGUAGES, getSyncUris, languages));
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+
+  return { dispose };
 }
 
 async function createVueWorker<T extends object>(createData: CreateData | Promise<CreateData>) {

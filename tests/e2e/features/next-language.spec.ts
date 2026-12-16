@@ -36,4 +36,25 @@ test.describe('/next：跨檔的型別檢查與跳轉', () => {
       await expect(page.getByRole('tab', { name: 'message.js', selected: true })).toBeVisible({ timeout: 2000 });
     }).toPass({ timeout: 60_000 });
   });
+
+  test('切換樣板後，型別檢查改用新樣板的 tsconfig', async ({ page }) => {
+    const nextPage = new NextPage(page);
+    const errors = page.locator('.monaco-editor .squiggly-error');
+
+    // 以預設的 ES6 樣板開機後切到 SolidJs；專案沒動過，不會跳出確認
+    await nextPage.goto();
+    await expect(nextPage.fileTreeItem('main.js')).toBeVisible();
+    await nextPage.templateButton('SolidJs').click();
+    await expect(nextPage.fileTreeItem('App.tsx')).toBeVisible();
+
+    await nextPage.createFile('src', 'Check.tsx');
+    // 第一行在任何設定下都是錯誤，用來確認語言服務已就緒；
+    // 第二行只在沿用 ES6 的設定（沒有 jsxImportSource: 'solid-js'）時，才會因為沒有 JSX 型別而報錯
+    await nextPage.replaceEditorContent(
+      'export const answer: number = \'x\';\nexport const element = <div class="x" />;\n',
+    );
+
+    await expect(errors.first()).toBeVisible({ timeout: 60_000 });
+    await expect(errors).toHaveCount(1, { timeout: 60_000 });
+  });
 });

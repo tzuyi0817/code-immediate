@@ -103,6 +103,22 @@ describe('專案 store', () => {
       expect(store.activePath).toBeNull();
     });
 
+    it.each([
+      { input: './foo.js', path: 'foo.js' },
+      { input: '/foo.js', path: 'foo.js' },
+      { input: 'foo.js ', path: 'foo.js' },
+      { input: 'src//bar.js', path: 'src/bar.js' },
+    ])('以使用者輸入的原始路徑「$input」新增檔案後，可以直接切到 $path', ({ input, path }) => {
+      const store = setup();
+
+      store.setActivePath('index.html');
+      store.createFile(input);
+      store.setActivePath(input);
+
+      expect(store.activePath).toBe(path);
+      expect(store.openPaths).toEqual(['index.html', path]);
+    });
+
     it('作用中的檔案或其資料夾改名時跟著更新', () => {
       const store = setup();
 

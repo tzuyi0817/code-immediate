@@ -1,9 +1,11 @@
 import * as monaco from 'monaco-editor/editor/editor.api';
+import { javascriptDefaults, typescriptDefaults } from 'monaco-editor/languages/features/typescript/register';
 import themeDark from 'shiki/themes/dark-plus.mjs';
 import { onUnmounted, watch } from 'vue';
 import { activateProjectLanguageService } from '@/monaco';
 import { useProjectStore } from '@/store';
-import { readCompilerOptions, readDependencyVersions } from '@/utils/project-config';
+import { debounce } from '@/utils/common';
+import { readProjectLanguageConfig, type ProjectLanguageConfig } from '@/utils/project-config';
 import { getLanguageFromPath } from '@/utils/project-language';
 
 interface FileModel {
@@ -13,6 +15,11 @@ interface FileModel {
   /** 上次與專案對齊時的內容；專案那邊沒變就不必再把 model 的全文取出來比對 */
   syncedContent: string;
 }
+
+/** tsconfig.json、package.json 停止變更多久後才以新設定重建語言服務；重建要重新下載型別，不能每打一個字就做 */
+export const LANGUAGE_CONFIG_DELAY = 1000;
+
+const EMPTY_LANGUAGE_CONFIG: ProjectLanguageConfig = { compilerOptions: {}, dependencies: {} };
 
 const EDITOR_OPTIONS: monaco.editor.IStandaloneEditorConstructionOptions = {
   model: null,
@@ -46,10 +53,13 @@ function toPath(uri: monaco.Uri) {
 export function useProjectEditor() {
   const projectStore = useProjectStore();
   const fileModels = new Map<string, FileModel>();
+  const scheduleRestart = debounce(restartLanguageService, LANGUAGE_CONFIG_DELAY);
   let editor: monaco.editor.IStandaloneCodeEditor | null = null;
   /** 目前顯示在編輯器裡的檔案 */
   let shownPath: string | null = null;
   let isLanguageServiceStarted = false;
+  /** 語言服務目前採用的設定，用來判斷設定檔的變更是否真的需要重建 */
+  let appliedConfigKey: string | null = null;
 
   function getContent(path: string) {
     return projectStore.files.find(file => file.path === path)?.content;
@@ -96,12 +106,43 @@ export function useProjectEditor() {
     if (isLanguageServiceStarted || projectStore.files.length === 0) return;
 
     isLanguageServiceStarted = true;
-    activateProjectLanguageService({
-      compilerOptions: readCompilerOptions(projectStore.files),
-      dependencies: readDependencyVersions(projectStore.files),
-    }).catch((error: unknown) => {
+
+    // 內建 TypeScript 模式在第一個 ts／js model 建立時就讀設定，所以要在 syncModels 建立 model 之前同步關掉；
+    // activateProjectLanguageService 裡的同一段要等動態 import，正式版 build 會晚一步
+    for (const defaults of [typescriptDefaults, javascriptDefaults]) {
+      defaults.setModeConfiguration({});
+    }
+
+    // 設定檔不是合法的 JSON 時先以空設定啟動；修好後由設定檔的 watch 以正確的設定重建
+    applyLanguageConfig(readProjectLanguageConfig(projectStore.files) ?? EMPTY_LANGUAGE_CONFIG);
+  }
+
+  /** 以指定的設定啟動或重建語言服務；與目前採用的設定相同時不動 */
+  function applyLanguageConfig(config: ProjectLanguageConfig) {
+    const key = JSON.stringify(config);
+
+    if (key === appliedConfigKey) return;
+
+    appliedConfigKey = key;
+
+    activateProjectLanguageService(config).catch((error: unknown) => {
+      // 失敗的設定不算採用，之後再改回同樣的設定時會重試
+      if (appliedConfigKey === key) appliedConfigKey = null;
+
       console.warn('Failed to start the project language service.', error);
     });
+  }
+
+  /**
+   * 切換樣板或編輯 tsconfig.json、package.json 之後，以新的設定重建語言服務。
+   * 設定檔編輯到一半（不是合法的 JSON）時維持目前的設定。
+   */
+  function restartLanguageService() {
+    if (!isLanguageServiceStarted) return;
+
+    const config = readProjectLanguageConfig(projectStore.files);
+
+    if (config) applyLanguageConfig(config);
   }
 
   /** 讓 model 與專案一致：補上新檔案、釋放已不存在的，並把在編輯器以外發生的內容變更帶進 model */
@@ -201,11 +242,14 @@ export function useProjectEditor() {
 
   watch(() => projectStore.activePath, showActiveFile);
 
+  watch([() => getContent('tsconfig.json'), () => getContent('package.json')], scheduleRestart);
+
   const editorOpener = monaco.editor.registerEditorOpener({
     openCodeEditor: (_source, resource, target) => openFileAt(resource, target),
   });
 
   onUnmounted(() => {
+    scheduleRestart.cancel();
     editorOpener.dispose();
     editor?.dispose();
     editor = null;

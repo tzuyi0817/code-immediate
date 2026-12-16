@@ -3,9 +3,9 @@ import { computed, ref } from 'vue';
 import { useProjectStore } from '@/store';
 import { getFileIcon } from '@/utils/file-icon';
 import { getDirName } from '@/utils/project-path';
+import { useEntryMode } from '../../hooks/use-entry-mode';
 import FileTreeInput from './FileTreeInput.vue';
 import { joinEntryPath } from './messages';
-import type { ProjectEntryError } from '@/types/project';
 import type { ProjectTreeNode } from '@/utils/project-tree';
 
 type Mode = 'rename' | 'new-file' | 'new-folder' | 'delete';
@@ -24,8 +24,7 @@ const { node, depth = 0 } = defineProps<Props>();
 
 const projectStore = useProjectStore();
 const isOpen = ref(true);
-const mode = ref<Mode | null>(null);
-const error = ref<ProjectEntryError | null>(null);
+const { mode, error, openKey, setMode, closeAfterPointer, keepOpen } = useEntryMode<Mode>();
 
 const isFolder = computed(() => node.kind === 'folder');
 
@@ -42,11 +41,6 @@ const icon = computed(() => {
 
   return { icon: isOpen.value ? 'fa-solid fa-folder-open' : 'fa-solid fa-folder', colorClass: 'text-primary' };
 });
-
-function setMode(nextMode: Mode | null) {
-  mode.value = nextMode;
-  error.value = null;
-}
 
 function startCreating(nextMode: 'new-file' | 'new-folder') {
   isOpen.value = true;
@@ -96,12 +90,15 @@ function onDelete() {
   >
     <file-tree-input
       v-if="mode === 'rename'"
+      :key="openKey"
       :label="`Rename ${node.name}`"
       :initial-value="node.name"
       :error
       :style="indent"
       @submit="onRename"
       @cancel="setMode(null)"
+      @blur="closeAfterPointer"
+      @focus="keepOpen"
     />
 
     <div
@@ -113,11 +110,11 @@ function onDelete() {
           : 'text-gray-300 focus-within:bg-white/6 hover:bg-white/6',
         { 'bg-red-500/14': mode === 'delete' },
       ]"
-      :style="indent"
     >
       <button
         type="button"
         class="focus-visible:inset-ring-primary flex h-full min-w-0 flex-1 items-center gap-1.5 text-left outline-none focus-visible:inset-ring"
+        :style="indent"
         @click="onSelect"
       >
         <font-awesome-icon
@@ -212,11 +209,14 @@ function onDelete() {
         role="none"
       >
         <file-tree-input
+          :key="openKey"
           :label="mode === 'new-file' ? 'New file name' : 'New folder name'"
           :error
           :style="childIndent"
           @submit="onCreate"
           @cancel="setMode(null)"
+          @blur="closeAfterPointer"
+          @focus="keepOpen"
         />
       </li>
 

@@ -43,6 +43,26 @@ test.describe('/next：欄寬拖曳', () => {
     await expect(nextPage.editorContent).toContainText('createCounter');
   });
 
+  test.describe('瀏覽器視窗比螢幕小', () => {
+    test.use({ viewport: { width: 1280, height: 720 }, screen: { width: 2560, height: 1440 } });
+
+    test('分隔線跟著游標移動，不會落後', async ({ page }) => {
+      const nextPage = new NextPage(page);
+      const divider = page.getByTitle('drag').first();
+
+      await nextPage.goto();
+      await expect(nextPage.fileTreeItem('main.js')).toBeVisible();
+
+      const before = await divider.boundingBox();
+
+      await nextPage.dragDivider(0, 100);
+
+      const after = await divider.boundingBox();
+
+      expect((after?.x ?? 0) - (before?.x ?? 0)).toBeCloseTo(100, -1);
+    });
+  });
+
   test('整頁剛好填滿視窗，最外層不會出現捲軸', async ({ page }) => {
     const nextPage = new NextPage(page);
 

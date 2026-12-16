@@ -26,8 +26,13 @@ export const useProjectStore = defineStore('project', () => {
     return files.value.some(file => file.path === path);
   }
 
-  /** 切到指定檔案，還沒開啟就先加一個分頁；不是專案內的檔案時視為沒有開啟任何檔案 */
-  function setActivePath(path: string | null) {
+  /**
+   * 切到指定檔案，還沒開啟就先加一個分頁；不是專案內的檔案時視為沒有開啟任何檔案。
+   * 路徑可以是使用者輸入的原始形式（例如 `./foo.js`），先整理成與 `files` 相同的形式再比對。
+   */
+  function setActivePath(input: string | null) {
+    const path = input === null ? null : normalizePath(input);
+
     if (path === null || !hasFile(path)) {
       activePath.value = null;
 

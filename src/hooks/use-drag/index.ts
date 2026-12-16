@@ -4,26 +4,27 @@ import type { DragOffset } from '@/types/drag';
 export function useDrag(dragCallback: (offset: DragOffset) => void) {
   const flagStore = useFlagStore();
   const drag = {
-    screenWidth: 0,
-    screenHeight: 0,
+    viewportWidth: 0,
+    viewportHeight: 0,
   };
 
   function startDrag() {
     flagStore.setDragFlag(true);
-    drag.screenWidth = screen.width;
-    drag.screenHeight = screen.height;
+    drag.viewportWidth = innerWidth;
+    drag.viewportHeight = innerHeight;
     document.addEventListener('mousemove', dragging);
     document.addEventListener('mouseup', endDrag);
   }
 
   function dragging(event: MouseEvent) {
     if (!flagStore.isStartDrag) return;
+
     const { movementX, movementY } = event;
-    const { screenWidth, screenHeight } = drag;
+    const { viewportWidth, viewportHeight } = drag;
 
     dragCallback({
-      x: movementX / screenWidth,
-      y: movementY / screenHeight,
+      x: movementX / viewportWidth,
+      y: movementY / viewportHeight,
     });
   }
 

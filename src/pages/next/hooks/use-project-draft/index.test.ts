@@ -1,10 +1,18 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { createApp, nextTick, type App } from 'vue';
 import { useProjectStore } from '@/store';
-import { loadProjectDraft, saveProjectDraft, type ProjectDraft } from '@/utils/project-draft';
+import {
+  loadDraftBackup,
+  loadProjectDraft,
+  saveProjectDraft,
+  type ProjectDraft,
+  type StoredProjectDraft,
+} from '@/utils/project-draft';
 import { DRAFT_SAVE_DELAY, useProjectDraft } from '.';
 
-vi.mock('@/utils/project-draft', () => ({
+// 只替換 IndexedDB 的讀寫；離開頁面時的備援走真正的實作與 jsdom 的 localStorage
+vi.mock('@/utils/project-draft', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/utils/project-draft')>()),
   loadProjectDraft: vi.fn(() => Promise.resolve(null)),
   saveProjectDraft: vi.fn(() => Promise.resolve()),
 }));
@@ -22,7 +30,9 @@ const DRAFT: ProjectDraft = {
 /** 每個測試掛載的 app；結束時要卸載，否則殘留的 pagehide 監聽會影響下一個測試 */
 let mountedApps: App[] = [];
 
-function setup(draft: ProjectDraft | null = null) {
+const STORED: StoredProjectDraft = { ...DRAFT, id: 'draft-1' };
+
+function setup(draft: StoredProjectDraft | null = null) {
   const pinia = createPinia();
 
   setActivePinia(pinia);
@@ -49,7 +59,7 @@ function setup(draft: ProjectDraft | null = null) {
 
 /** 掛載後先把草稿還原完，之後的變更才會存 */
 async function setupRestored() {
-  const context = setup(DRAFT);
+  const context = setup(STORED);
 
   await context.restore();
 
@@ -62,6 +72,23 @@ async function settle() {
   await vi.advanceTimersByTimeAsync(DRAFT_SAVE_DELAY);
 }
 
+/** 模擬 IndexedDB 的寫入在頁面卸載前沒能提交 */
+function neverCommit() {
+  vi.mocked(saveProjectDraft).mockReturnValue(new Promise(() => {}));
+}
+
+/** 關掉頁面後重新開啟，IndexedDB 裡仍是 `stored` */
+async function reopen(stored: StoredProjectDraft | null) {
+  for (const app of mountedApps) app.unmount();
+
+  mountedApps = [];
+  vi.mocked(saveProjectDraft).mockResolvedValue();
+
+  const context = setup(stored);
+
+  return { ...context, result: await context.restore() };
+}
+
 describe('useProjectDraft', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -71,12 +98,15 @@ describe('useProjectDraft', () => {
     for (const app of mountedApps) app.unmount();
 
     mountedApps = [];
+    localStorage.clear();
+    // 個別測試可能把寫入改成永不完成，還原成 vi.mock 裡的實作
+    vi.mocked(saveProjectDraft).mockReset();
     vi.useRealTimers();
     vi.clearAllMocks();
   });
 
   it('還原存下來的專案與開著的分頁', async () => {
-    const { store, restore } = setup(DRAFT);
+    const { store, restore } = setup(STORED);
 
     expect(await restore()).toBe('restored');
     expect(store.files).toEqual(DRAFT.files);
@@ -102,7 +132,7 @@ describe('useProjectDraft', () => {
   });
 
   it('還原完成前不存檔，空專案不會蓋掉草稿', async () => {
-    const { store } = setup(DRAFT);
+    const { store } = setup(STORED);
 
     store.setProject({ files: [{ path: 'a.ts', content: '' }], folders: [] });
     await settle();
@@ -127,10 +157,10 @@ describe('useProjectDraft', () => {
 
     await vi.advanceTimersByTimeAsync(1);
 
-    expect(saveProjectDraft).toHaveBeenCalledExactlyOnceWith({
-      ...DRAFT,
-      files: [DRAFT.files[0], { path: 'src/main.ts', content: 'ab' }],
-    });
+    expect(saveProjectDraft).toHaveBeenCalledExactlyOnceWith(
+      { ...DRAFT, files: [DRAFT.files[0], { path: 'src/main.ts', content: 'ab' }] },
+      expect.any(String),
+    );
     expect(status.value).toBe('saved');
   });
 
@@ -140,11 +170,10 @@ describe('useProjectDraft', () => {
     store.closeFile('src/main.ts');
     await settle();
 
-    expect(saveProjectDraft).toHaveBeenCalledExactlyOnceWith({
-      ...DRAFT,
-      openPaths: ['index.html'],
-      activePath: 'index.html',
-    });
+    expect(saveProjectDraft).toHaveBeenCalledExactlyOnceWith(
+      { ...DRAFT, openPaths: ['index.html'], activePath: 'index.html' },
+      expect.any(String),
+    );
   });
 
   it('頁面即將關閉時立刻寫入尚未存的變更', async () => {
@@ -159,6 +188,115 @@ describe('useProjectDraft', () => {
     await vi.advanceTimersByTimeAsync(DRAFT_SAVE_DELAY);
 
     expect(saveProjectDraft).toHaveBeenCalledTimes(1);
+  });
+
+  describe('離開頁面時的備援', () => {
+    it('同步把尚未寫入的變更記在 localStorage，只含變更的檔案', async () => {
+      const { store } = await setupRestored();
+
+      neverCommit();
+      store.updateFileContent('src/main.ts', 'last words');
+      await nextTick();
+      dispatchEvent(new Event('pagehide'));
+
+      expect(loadDraftBackup()).toMatchObject({
+        bases: ['draft-1'],
+        files: [{ path: 'src/main.ts', content: 'last words' }],
+        deleted: [],
+      });
+    });
+
+    it('IndexedDB 沒寫成功就離開，重新開啟時以備援還原最後的編輯並寫回', async () => {
+      const { store } = await setupRestored();
+
+      neverCommit();
+      store.updateFileContent('src/main.ts', 'last words');
+      await nextTick();
+      dispatchEvent(new Event('pagehide'));
+
+      const reopened = await reopen(STORED);
+
+      expect(reopened.result).toBe('restored');
+      expect(reopened.store.files).toEqual([DRAFT.files[0], { path: 'src/main.ts', content: 'last words' }]);
+      expect(reopened.status.value).toBe('pending');
+
+      await settle();
+
+      expect(saveProjectDraft).toHaveBeenLastCalledWith(
+        expect.objectContaining({ files: reopened.store.files }),
+        expect.any(String),
+      );
+      expect(reopened.status.value).toBe('saved');
+      expect(loadDraftBackup()).toBeNull();
+    });
+
+    it('寫入中的草稿之後提交成功時，備援仍套得上', async () => {
+      const { store } = await setupRestored();
+
+      neverCommit();
+      store.updateFileContent('src/main.ts', 'a');
+      await settle();
+
+      const inFlightId = vi.mocked(saveProjectDraft).mock.lastCall?.[1];
+
+      store.updateFileContent('src/main.ts', 'ab');
+      await nextTick();
+      dispatchEvent(new Event('pagehide'));
+
+      if (!inFlightId) throw new Error('沒有寫入中的草稿');
+
+      const committed = { ...STORED, id: inFlightId, files: [DRAFT.files[0], { path: 'src/main.ts', content: 'a' }] };
+      const reopened = await reopen(committed);
+
+      expect(reopened.store.files).toEqual([DRAFT.files[0], { path: 'src/main.ts', content: 'ab' }]);
+    });
+
+    it('IndexedDB 已有更新的草稿時忽略備援', async () => {
+      const { store } = await setupRestored();
+
+      neverCommit();
+      store.updateFileContent('src/main.ts', 'last words');
+      await nextTick();
+      dispatchEvent(new Event('pagehide'));
+
+      const newer = { ...STORED, id: 'draft-newer', files: [{ path: 'index.html', content: 'newer' }] };
+      const reopened = await reopen(newer);
+
+      expect(reopened.store.files).toEqual(newer.files);
+      expect(reopened.status.value).toBe('idle');
+    });
+
+    it('上一次寫入失敗後沒有新的變更就離開，也會留下備援', async () => {
+      const { store, status } = await setupRestored();
+
+      vi.mocked(saveProjectDraft).mockRejectedValueOnce(new Error('quota exceeded'));
+      store.updateFileContent('src/main.ts', 'unsaved');
+      await settle();
+
+      expect(status.value).toBe('error');
+
+      dispatchEvent(new Event('pagehide'));
+
+      expect(loadDraftBackup()?.files).toEqual([{ path: 'src/main.ts', content: 'unsaved' }]);
+    });
+
+    it('寫入成功後清除先前留下的備援', async () => {
+      const { store } = await setupRestored();
+
+      neverCommit();
+      store.updateFileContent('src/main.ts', 'a');
+      await nextTick();
+      dispatchEvent(new Event('pagehide'));
+
+      expect(loadDraftBackup()).not.toBeNull();
+
+      const reopened = await reopen(STORED);
+
+      reopened.store.updateFileContent('src/main.ts', 'b');
+      await settle();
+
+      expect(loadDraftBackup()).toBeNull();
+    });
   });
 
   it('寫入失敗時回報，下一次變更成功後恢復', async () => {

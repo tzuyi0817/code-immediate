@@ -56,11 +56,14 @@ const unchangedTemplate = computed(() => findUnchangedTemplate(projectStore.entr
 /** 雲端存檔接上之前，「未存檔的變更」指的是與樣板原樣不同 */
 const isDirty = computed(() => projectStore.files.length > 0 && unchangedTemplate.value === null);
 
-/** 預覽左側的分隔線：只改編輯器的寬度，上限是扣掉檔案樹後還留得下預覽的下限 */
-const editorLimit = computed(() => ({
-  min: MIN_COLUMN_WIDTH,
-  max: 100 - MIN_COLUMN_WIDTH - Number(treeWidth.value.slice(0, -WIDTH_UNIT.length)),
-}));
+/** 預覽佔檔案樹與編輯器剩下的寬度；傳給預覽左側的分隔線當 drag-b，編輯器與預覽才都受每欄下限約束 */
+const previewWidth = computed(() => {
+  const usedWidth = [treeWidth.value, editorWidth.value].reduce((sum, width) => {
+    return sum + Number(width.slice(0, -WIDTH_UNIT.length));
+  }, 0);
+
+  return `${100 - usedWidth}${WIDTH_UNIT}`;
+});
 
 const latestOutput = computed(() => {
   const lines = output.value.map(chunk => chunk.replaceAll(ANSI_PATTERN, '').trim());
@@ -125,6 +128,7 @@ onMounted(async () => {
       <file-tree
         class="shrink-0"
         :style="{ width: treeWidth }"
+        :disabled="!isProjectReady"
       />
 
       <drag
@@ -148,11 +152,12 @@ onMounted(async () => {
 
       <drag
         v-model:drag-a="editorWidth"
+        :drag-b="previewWidth"
         class="shrink-0"
         direction="x"
         thin
         :unit="WIDTH_UNIT"
-        :limit="editorLimit"
+        :limit="TREE_LIMIT"
       />
 
       <section

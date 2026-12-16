@@ -8,11 +8,23 @@ interface Entry {
   content?: string;
 }
 
+/** 依第一層名稱分組，保留出現順序 */
+function groupByFirstSegment(entries: readonly Entry[]) {
+  const groups = new Map<string, Entry[]>();
+
+  for (const entry of entries) {
+    const [name] = entry.segments;
+
+    if (name === undefined) continue;
+
+    groups.set(name, [...(groups.get(name) ?? []), entry]);
+  }
+
+  return groups;
+}
+
 function buildTree(entries: readonly Entry[]): FileSystemTree {
-  const groups = Map.groupBy(
-    entries.filter(entry => entry.segments.length > 0),
-    entry => entry.segments[0] ?? '',
-  );
+  const groups = groupByFirstSegment(entries);
 
   return Object.fromEntries(
     [...groups].map(([name, group]) => {

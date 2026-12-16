@@ -1,5 +1,5 @@
 import userEvent from '@testing-library/user-event';
-import { screen, waitFor, within } from '@testing-library/vue';
+import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import { useProjectStore } from '@/store';
 import { renderComponent } from '@/test-utils/render';
 import FileTree from './index.vue';
@@ -102,6 +102,54 @@ describe('FileTree', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('already exists');
     expect(screen.getByRole('textbox', { name: 'New file name' })).toBeInTheDocument();
     expect(store.files).toHaveLength(3);
+  });
+
+  it.each([
+    ['根目錄', 'New file'],
+    ['資料夾', 'New file in src'],
+  ])('%s的新增輸入框開著時再按一次同一顆新增按鈕，輸入框仍可直接輸入', async (_label, button) => {
+    const { store, user } = setup();
+
+    await user.click(screen.getByRole('button', { name: button }));
+    await user.type(await screen.findByRole('textbox', { name: 'New file name' }), 'draft');
+    await user.click(screen.getByRole('button', { name: button }));
+
+    const input = await screen.findByRole('textbox', { name: 'New file name' });
+
+    await waitFor(() => expect(input).toHaveFocus());
+    expect(input).toHaveValue('');
+
+    await user.keyboard('again.ts{Enter}');
+
+    expect(store.files.at(-1)?.path).toMatch(/again\.ts$/);
+  });
+
+  // user-event 不支援輸入法組字，以 fireEvent 派送組字中的按鍵；Safari 在組字結束後才送 keyCode 229 的 keydown
+  it.each([
+    ['輸入法組字中', { isComposing: true }],
+    ['Safari 輸入法剛結束組字', { keyCode: 229 }],
+  ])('%s時按 Enter 或 Escape 只是在選字，不送出也不關閉輸入框', async (_label, init) => {
+    const { store, user } = setup();
+
+    await user.click(screen.getByRole('button', { name: 'New file in src' }));
+
+    const input = screen.getByRole('textbox', { name: 'New file name' });
+
+    await user.type(input, 'yuan');
+    await fireEvent.keyDown(input, { key: 'Enter', ...init });
+    await fireEvent.keyDown(input, { key: 'Escape', ...init });
+
+    expect(store.files).toHaveLength(3);
+    expect(screen.getByRole('textbox', { name: 'New file name' })).toHaveValue('yuan');
+  });
+
+  it('按 Escape 立即關閉輸入框', async () => {
+    const { user } = setup();
+
+    await user.click(screen.getByRole('button', { name: 'New file in src' }));
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 
   it('按 Escape 取消，專案不變', async () => {

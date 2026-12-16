@@ -33,6 +33,7 @@
     "axios": "^1.22.0",
     "file-saver": "^2.0.5",
     "idb-keyval": "^6.3.0",
+    "jsonc-parser": "^3.3.1",
     "jszip": "^3.10.2",
     "loadjs": "^4.3.0",
     "monaco-editor": "0.58.0",

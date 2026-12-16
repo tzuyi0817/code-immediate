@@ -14,8 +14,9 @@ import { resetWebContainer } from './hooks/use-web-container/boot';
 import NextPage from './index.vue';
 
 vi.mock('@webcontainer/api', () => ({ WebContainer: { boot: vi.fn() } }));
-// jsdom 沒有 IndexedDB，草稿的讀寫以 mock 取代；預設沒有草稿
-vi.mock('@/utils/project-draft', () => ({
+// jsdom 沒有 IndexedDB，草稿的讀寫以 mock 取代；預設沒有草稿。離開頁面的備援用 localStorage，走真正的實作
+vi.mock('@/utils/project-draft', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/utils/project-draft')>()),
   loadProjectDraft: vi.fn(() => Promise.resolve(null)),
   saveProjectDraft: vi.fn(() => Promise.resolve()),
 }));
@@ -40,7 +41,7 @@ function getPreview() {
   return screen.getByRole('region', { name: 'Preview' });
 }
 
-/** 把分隔線水平拖曳指定的距離後放開；useDrag 以滑鼠位移佔螢幕寬度的比例換算 */
+/** 把分隔線水平拖曳指定的距離後放開；useDrag 以滑鼠位移佔視窗寬度的比例換算 */
 async function dragHandle(handle: HTMLElement, movementX: number) {
   await fireEvent.mouseDown(handle);
   await fireEvent.mouseMove(document, { movementX });
@@ -103,6 +104,7 @@ describe('Next 頁面', () => {
 
   it('有草稿時還原草稿，不載入預設樣板，並以草稿內容開機', async () => {
     vi.mocked(loadProjectDraft).mockResolvedValueOnce({
+      id: 'draft-1',
       files: [
         { path: 'package.json', content: '{}' },
         { path: 'draft.js', content: 'draft' },
@@ -125,6 +127,25 @@ describe('Next 頁面', () => {
     });
   });
 
+  it('草稿還原完成前不能新增檔案或資料夾，完成後才可以', async () => {
+    const draft = Promise.withResolvers<null>();
+
+    vi.mocked(loadProjectDraft).mockReturnValueOnce(draft.promise);
+    setup();
+
+    const files = screen.getByRole('navigation', { name: 'Files' });
+
+    expect(within(files).getByRole('button', { name: 'New file' })).toBeDisabled();
+    expect(within(files).getByRole('button', { name: 'New folder' })).toBeDisabled();
+
+    draft.resolve(null);
+
+    await waitFor(() => {
+      expect(within(files).getByRole('button', { name: 'New file' })).toBeEnabled();
+    });
+    expect(within(files).getByRole('button', { name: 'New folder' })).toBeEnabled();
+  });
+
   it('安裝完成後 lockfile 成為專案的檔案並存進草稿，但不寫回 WebContainer', async () => {
     const { webContainer } = setup();
 
@@ -135,6 +156,7 @@ describe('Next 頁面', () => {
         expect.objectContaining({
           files: expect.arrayContaining([{ path: 'pnpm-lock.yaml', content: FAKE_LOCKFILE }]),
         }),
+        expect.any(String),
       );
     });
     expect(webContainer.fs.writeFile).not.toHaveBeenCalled();
@@ -254,13 +276,14 @@ describe('Next 頁面', () => {
   });
 
   describe('欄寬拖曳', () => {
-    const SCREEN_WIDTH = 1000;
+    const VIEWPORT_WIDTH = 1000;
     /** 檔案樹與編輯器的預設寬度（vw） */
     const TREE_WIDTH = 18;
     const EDITOR_WIDTH = 41;
+    const originalInnerWidth = innerWidth;
 
     function setupColumns() {
-      vi.spyOn(globalThis.screen, 'width', 'get').mockReturnValue(SCREEN_WIDTH);
+      vi.stubGlobal('innerWidth', VIEWPORT_WIDTH);
 
       const context = setup();
       const [treeHandle, previewHandle] = screen.getAllByTitle('drag');
@@ -277,6 +300,7 @@ describe('Next 頁面', () => {
     }
 
     afterEach(() => {
+      vi.stubGlobal('innerWidth', originalInnerWidth);
       vi.restoreAllMocks();
     });
 
@@ -316,6 +340,23 @@ describe('Next 頁面', () => {
 
       // 編輯器再寬下去，預覽就會小於下限
       expect(getWidth(editor)).toBe(EDITOR_WIDTH);
+    });
+
+    it('檔案樹拖寬到 40vw 以上後，預覽左側的分隔線仍能左右拖曳', async () => {
+      const { tree, editor, treeHandle, previewHandle } = setupColumns();
+
+      await dragHandle(treeHandle, 250);
+
+      expect(getWidth(tree)).toBeCloseTo(TREE_WIDTH + 25);
+      expect(getWidth(editor)).toBeCloseTo(EDITOR_WIDTH - 25);
+
+      await dragHandle(previewHandle, 50);
+
+      expect(getWidth(editor)).toBeCloseTo(EDITOR_WIDTH - 20);
+
+      await dragHandle(previewHandle, -30);
+
+      expect(getWidth(editor)).toBeCloseTo(EDITOR_WIDTH - 23);
     });
 
     it('拖曳期間預覽的 iframe 不攔截滑鼠事件，放開後恢復', async () => {

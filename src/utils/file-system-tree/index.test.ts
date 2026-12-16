@@ -29,6 +29,21 @@ describe('toFileSystemTree', () => {
     });
   });
 
+  it('瀏覽器沒有 Map.groupBy（Chrome／Edge 116 以前）時也能產生', () => {
+    vi.spyOn(Map, 'groupBy').mockImplementation(() => {
+      throw new TypeError('Map.groupBy is not a function');
+    });
+
+    try {
+      expect(toFileSystemTree([{ path: 'src/main.ts', content: 'main' }], ['public'])).toEqual({
+        src: { directory: { 'main.ts': { file: { contents: 'main' } } } },
+        public: { directory: {} },
+      });
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it('包含空資料夾', () => {
     const tree = toFileSystemTree([{ path: 'src/main.ts', content: '' }], ['public', 'src/assets/images']);
 

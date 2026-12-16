@@ -2,9 +2,9 @@ import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { DEFAULT_TEMPLATE_MAP, TEMPLATE_MAP } from '@/constants/template';
 import { getCode } from '@/services/http';
+import { useFlagStore } from '@/store/modules/flag';
 import { deepClone } from '@/utils/common';
 import { loadParseSources } from '@/utils/load-parse';
-import { useFlagStore } from './flag';
 import type { CodeModel, CodeTemplate, CodeTemplateMap, Languages } from '@/types/code-content';
 
 type CodeMap = Partial<CodeTemplateMap>;
@@ -47,25 +47,35 @@ export const useCodeContentStore = defineStore(
     const currentModel = ref<CodeModel>('HTML');
     const offsetCodeWrap = ref('45vw');
     const previewWidth = ref('55vw');
+    let linkedTemplate: CodeTemplate | null = null;
 
     const isSFC = computed(() => codeTemplate.value === 'VueSFC');
 
+    function commitCodeContent(next: CodeTemplateMap) {
+      codeContent.value = next;
+
+      if (linkedTemplate) {
+        TEMPLATE_MAP[linkedTemplate] = next;
+      }
+    }
+
     function setCodeMap(map: CodeMap) {
+      linkedTemplate = null;
       codeContent.value = { ...codeContent.value, ...map };
     }
 
     function setCodeContent<T extends CodeModel>({ type, code = '' }: ContentAction<T>) {
-      codeContent.value = { ...codeContent.value, [type]: { ...codeContent.value[type], content: code } };
+      commitCodeContent({ ...codeContent.value, [type]: { ...codeContent.value[type], content: code } });
     }
 
     function setCodeLanguage<T extends CodeModel>({ type, language }: ContentAction<T>) {
       const nextLanguage = language ?? DEFAULT_CODE_CONTENT[type].language;
 
-      codeContent.value = { ...codeContent.value, [type]: { ...codeContent.value[type], language: nextLanguage } };
+      commitCodeContent({ ...codeContent.value, [type]: { ...codeContent.value[type], language: nextLanguage } });
     }
 
     function setCodeResource<T extends CodeModel>({ type, resources }: ContentAction<T>) {
-      codeContent.value = { ...codeContent.value, [type]: { ...codeContent.value[type], resources: resources ?? [] } };
+      commitCodeContent({ ...codeContent.value, [type]: { ...codeContent.value[type], resources: resources ?? [] } });
     }
 
     function setCodeTemplate(template: CodeTemplate) {
@@ -77,6 +87,7 @@ export const useCodeContentStore = defineStore(
 
       Object.assign(TEMPLATE_MAP, defaultTemplateMap);
       TEMPLATE_MAP[codeTemplate.value] = codeContent.value;
+      linkedTemplate = codeTemplate.value;
     }
 
     function setCodeId(id: string) {

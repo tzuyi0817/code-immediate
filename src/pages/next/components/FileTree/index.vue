@@ -1,33 +1,26 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import { useProjectStore } from '@/store';
-import { sleep } from '@/utils/common';
 import { buildProjectTree } from '@/utils/project-tree';
+import { useEntryMode } from '../../hooks/use-entry-mode';
 import FileTreeInput from './FileTreeInput.vue';
 import FileTreeNode from './FileTreeNode.vue';
-import type { ProjectEntryError } from '@/types/project';
 
 type Mode = 'new-file' | 'new-folder';
 
+interface Props {
+  /** 專案還沒就緒（例如正在還原草稿）時停用新增，避免建立的檔案被還原的內容蓋掉 */
+  disabled?: boolean;
+}
+
 defineOptions({ name: 'FileTree' });
 
+const { disabled = false } = defineProps<Props>();
+
 const projectStore = useProjectStore();
-const mode = ref<Mode | null>(null);
-const error = ref<ProjectEntryError | null>(null);
-let modeSeq = 0;
+const { mode, error, openKey, setMode, closeAfterPointer, keepOpen } = useEntryMode<Mode>();
 
 const tree = computed(() => buildProjectTree(projectStore.entries));
-
-async function setMode(nextMode: Mode | null) {
-  const seq = ++modeSeq;
-
-  await sleep(150);
-
-  if (seq !== modeSeq) return;
-
-  mode.value = nextMode;
-  error.value = null;
-}
 
 function onCreate(path: string) {
   const isNewFile = mode.value === 'new-file';
@@ -60,6 +53,7 @@ function onCreate(path: string) {
           class="btn-icon btn-icon-accent size-6 text-[13px]"
           aria-label="New file"
           title="New file"
+          :disabled
           @click="setMode('new-file')"
         >
           <font-awesome-icon icon="fa-solid fa-file-circle-plus" />
@@ -70,6 +64,7 @@ function onCreate(path: string) {
           class="btn-icon btn-icon-accent size-6 text-[13px]"
           aria-label="New folder"
           title="New folder"
+          :disabled
           @click="setMode('new-folder')"
         >
           <font-awesome-icon icon="fa-solid fa-folder-plus" />
@@ -79,11 +74,14 @@ function onCreate(path: string) {
 
     <file-tree-input
       v-if="mode"
+      :key="openKey"
       class="mt-1"
       :label="mode === 'new-file' ? 'New file name' : 'New folder name'"
       :error
       @submit="onCreate"
       @cancel="setMode(null)"
+      @blur="closeAfterPointer"
+      @focus="keepOpen"
     />
 
     <ul
