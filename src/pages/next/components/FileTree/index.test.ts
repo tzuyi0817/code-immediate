@@ -207,6 +207,48 @@ describe('FileTree', () => {
     expect(screen.queryByRole('treeitem', { name: 'src' })).not.toBeInTheDocument();
   });
 
+  it('刪除確認中點選別列時，取消這一列的刪除確認', async () => {
+    const { store, user } = setup();
+
+    await user.click(screen.getByRole('button', { name: 'Delete index.html' }));
+
+    expect(screen.getByRole('button', { name: 'Confirm delete index.html' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'main.ts' }));
+
+    expect(screen.queryByRole('button', { name: 'Confirm delete index.html' })).not.toBeInTheDocument();
+    expect(store.files).toHaveLength(3);
+  });
+
+  it('先選取一列、再按另一列的刪除，點回原本選取的列時取消刪除確認', async () => {
+    const { user } = setup();
+
+    await user.click(screen.getByRole('button', { name: 'main.ts' }));
+    await user.click(screen.getByRole('button', { name: 'Delete index.html' }));
+    await user.click(screen.getByRole('button', { name: 'main.ts' }));
+
+    expect(screen.queryByRole('button', { name: 'Confirm delete index.html' })).not.toBeInTheDocument();
+  });
+
+  it('同時只有一列在刪除確認', async () => {
+    const { user } = setup();
+
+    await user.click(screen.getByRole('button', { name: 'Delete index.html' }));
+    await user.click(screen.getByRole('button', { name: 'Delete main.ts' }));
+
+    expect(screen.getAllByRole('button', { name: /^Confirm delete / })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Confirm delete main.ts' })).toBeInTheDocument();
+  });
+
+  it('刪除確認中點選同一列，確認列維持開啟', async () => {
+    const { user } = setup();
+
+    await user.click(screen.getByRole('button', { name: 'Delete index.html' }));
+    await user.click(screen.getByRole('button', { name: 'index.html' }));
+
+    expect(screen.getByRole('button', { name: 'Confirm delete index.html' })).toBeInTheDocument();
+  });
+
   it('觸控時只有最後點選的那一列顯示動作按鈕，其餘列收起不佔位', async () => {
     const { user } = setup();
     const actionsOf = (name: string) => screen.getByRole('group', { name: `Actions for ${name}` });

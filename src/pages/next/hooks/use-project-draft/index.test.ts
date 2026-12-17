@@ -5,6 +5,7 @@ import {
   DRAFT_BACKUP_LIMIT,
   loadDraftBackup,
   loadProjectDraft,
+  parseProjectDraft,
   saveProjectDraft,
   type ProjectDraft,
   type StoredProjectDraft,
@@ -318,6 +319,53 @@ describe('useProjectDraft', () => {
 
       expect(reopened.status.value).toBe('saved');
       expect(loadDraftBackup()).toBeNull();
+    });
+
+    it('刪光檔案的空專案已寫進 IndexedDB 後，新增檔案還沒寫入就離開，重新開啟以備援還原新檔案', async () => {
+      const { store } = await setupRestored();
+
+      store.deleteEntry('index.html');
+      store.deleteEntry('src');
+      await settle();
+
+      const [emptyDraft, emptyId] = vi.mocked(saveProjectDraft).mock.lastCall ?? [];
+
+      if (!emptyDraft || !emptyId) throw new Error('空專案沒有寫入');
+
+      expect(emptyDraft.files).toEqual([]);
+
+      neverCommit();
+      store.createFile('a.ts', '');
+      store.updateFileContent('a.ts', 'new content');
+      await nextTick();
+      dispatchEvent(new Event('pagehide'));
+
+      // loadProjectDraft 被 mock 掉了，這裡用真正的 parseProjectDraft 驗證 IndexedDB 裡的那筆空專案
+      const reopened = await reopen(parseProjectDraft({ version: 2, id: emptyId, ...emptyDraft }));
+
+      expect(reopened.result).toBe('restored');
+      expect(reopened.store.files).toEqual([{ path: 'a.ts', content: 'new content' }]);
+      expect(reopened.status.value).toBe('pending');
+    });
+
+    it('IndexedDB 是刪光檔案的空專案且沒有備援時，視為沒有草稿', async () => {
+      const empty = parseProjectDraft({
+        version: 2,
+        id: 'draft-empty',
+        files: [],
+        folders: [],
+        openPaths: [],
+        activePath: null,
+      });
+      const reopened = await reopen(empty);
+
+      expect(reopened.result).toBe('empty');
+      expect(reopened.store.files).toEqual([]);
+
+      reopened.store.setProject({ files: [{ path: 'a.ts', content: '' }], folders: [] });
+      await settle();
+
+      expect(reopened.status.value).toBe('saved');
     });
 
     it('已套用的備援還沒寫回 IndexedDB，離開時新的備援超過上限，重新開啟仍以先前的備援還原', async () => {

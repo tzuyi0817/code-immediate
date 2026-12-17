@@ -93,13 +93,22 @@ describe('專案草稿', () => {
       ['不認得的版本', { ...stored, version: 1 }],
       ['缺少識別碼', { ...stored, id: undefined }],
       ['檔案路徑重複', { ...stored, files: [...DRAFT.files, { path: 'index.html', content: '' }] }],
-      ['沒有任何檔案', { ...stored, files: [] }],
       ['files 不是陣列', { ...stored, files: {} }],
       ['檔案缺少內容', { ...stored, files: [{ path: 'a.ts' }] }],
       ['檔案路徑不合法', { ...stored, files: [{ path: '../a.ts', content: '' }] }],
       ['folders 不是字串陣列', { ...stored, folders: [1] }],
     ])('%s時回傳 null', (_, value) => {
       expect(parseProjectDraft(value)).toBeNull();
+    });
+
+    it('刪光檔案的空專案照樣讀回，保留識別碼', () => {
+      expect(parseProjectDraft({ ...stored, files: [] })).toEqual({
+        files: [],
+        folders: DRAFT.folders,
+        openPaths: [],
+        activePath: null,
+        id: 'draft-1',
+      });
     });
 
     it('檔案已不在草稿內的分頁會被捨棄', () => {
@@ -179,6 +188,20 @@ describe('專案草稿', () => {
       const backup = createDraftBackup([STORED], { ...DRAFT, files: [] });
 
       expect(applyDraftBackup(STORED, backup)).toBeNull();
+    });
+
+    it('已存的草稿是刪光檔案的空專案時，以它為基準的備援照樣套用', () => {
+      const empty: StoredProjectDraft = { ...DRAFT, files: [], openPaths: [], activePath: null, id: 'draft-empty' };
+      const backup = createDraftBackup([empty], DRAFT);
+
+      expect(applyDraftBackup(empty, backup)).toEqual(DRAFT);
+    });
+
+    it('已存的草稿是空專案且沒有可套用的備援時，當作沒有草稿', () => {
+      const empty: StoredProjectDraft = { ...DRAFT, files: [], openPaths: [], activePath: null, id: 'draft-empty' };
+
+      expect(applyDraftBackup(empty, null)).toBeNull();
+      expect(applyDraftBackup(empty, createDraftBackup([STORED], DRAFT))).toBeNull();
     });
 
     it('還沒有任何草稿時，備援記下完整內容並可單獨還原', () => {

@@ -184,4 +184,39 @@ describe('activateProjectLanguageService', () => {
 
     model.dispose();
   });
+
+  it('重建一開始就撤下目前那組標出的錯誤，新的那組卡住也不會留下', async () => {
+    const { activateProjectLanguageService } = await import('.');
+    const model = createAttachedModel('src/retire.tsx');
+    const currentPin = createDeferred<Record<string, string>>();
+
+    pinQueue.push(currentPin);
+
+    const currentGeneration = diagnosticRequests.length;
+    const current = activateProjectLanguageService({});
+
+    currentPin.resolve({});
+    await current;
+    await flush();
+    replyDiagnostics(currentGeneration, 'old config');
+    await flush();
+
+    expect(readMarkers(model)).toEqual(['old config']);
+
+    // 新的那組查版本永遠不回來，模擬建立卡住
+    pinQueue.push(createDeferred<Record<string, string>>());
+    void activateProjectLanguageService({ compilerOptions: { jsx: 'preserve' } });
+
+    expect(readMarkers(model)).toEqual([]);
+
+    // 目前那組退場後才回來的診斷也不再寫回
+    model.setValue('y');
+    await new Promise(resolve => setTimeout(resolve, 300));
+    replyDiagnostics(currentGeneration, 'late old config');
+    await flush();
+
+    expect(readMarkers(model)).toEqual([]);
+
+    model.dispose();
+  });
 });

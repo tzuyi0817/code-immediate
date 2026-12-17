@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, ref } from 'vue';
+import { computed, inject, ref, watch } from 'vue';
 import { useProjectStore } from '@/store';
 import { getFileIcon } from '@/utils/file-icon';
 import { getDirName, isInside, normalizePath } from '@/utils/project-path';
@@ -52,6 +52,12 @@ function startCreating(nextMode: 'new-file' | 'new-folder') {
   setMode(nextMode);
 }
 
+/** 進入刪除確認時一併選取這一列：桌機 hover 可不經選取直接按垃圾桶，不選取的話點回原本選取的列不會觸發上面的 watch */
+function startDeleting() {
+  selectedPath.value = node.path;
+  setMode('delete');
+}
+
 function onSelect() {
   selectedPath.value = node.path;
 
@@ -101,6 +107,12 @@ function onRename(name: string) {
 function onDelete() {
   projectStore.deleteEntry(node.path);
 }
+
+watch(selectedPath, path => {
+  if (mode.value === 'delete' && path !== node.path) {
+    setMode(null);
+  }
+});
 </script>
 
 <template>
@@ -218,7 +230,7 @@ function onDelete() {
           class="btn-icon btn-icon-danger size-5 text-[11px]"
           :aria-label="`Delete ${node.name}`"
           :title="`Delete ${node.name}`"
-          @click="setMode('delete')"
+          @click="startDeleting"
         >
           <font-awesome-icon icon="fa-solid fa-trash" />
         </button>

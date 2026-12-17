@@ -50,11 +50,14 @@ function isFileList(value: unknown): value is ProjectFile[] {
   return isArray(value) && value.every(isProjectFile) && new Set(value.map(file => file.path)).size === value.length;
 }
 
-/** 驗證專案內容與分頁狀態；專案本身不對就回傳 null，分頁狀態不對只是少開幾個分頁 */
+/**
+ * 驗證專案內容與分頁狀態；專案本身不對就回傳 null，分頁狀態不對只是少開幾個分頁。
+ * 一個檔案都沒有（刪光了）仍算合法，由呼叫端決定怎麼處理。
+ */
 function parseDraftContent(value: Record<string, unknown>): ProjectDraft | null {
   const { files, folders, openPaths, activePath } = value;
 
-  if (!isFileList(files) || files.length === 0 || !isPathList(folders)) return null;
+  if (!isFileList(files) || !isPathList(folders)) return null;
 
   const paths = new Set(files.map(file => file.path));
   const restoredOpenPaths = isArray(openPaths) ? openPaths.filter(isString).filter(path => paths.has(path)) : [];
@@ -70,6 +73,7 @@ function parseDraftContent(value: Record<string, unknown>): ProjectDraft | null 
 /**
  * 把存放區讀出來的值驗證成草稿；IndexedDB 的內容可能來自舊版程式或被外力改過，不能直接相信。
  * 專案本身（檔案與資料夾）有任何不對就整份放棄，回傳 null；分頁狀態不對只是少開幾個分頁，盡量保留。
+ * 刪光檔案的空專案也照樣回傳：離開時的備援可能以它的 `id` 為基準。
  */
 export function parseProjectDraft(value: unknown): StoredProjectDraft | null {
   if (!isObject(value) || value.version !== DRAFT_VERSION || !isString(value.id)) return null;
@@ -177,14 +181,17 @@ export function clearDraftBackup() {
 
 /**
  * 把備援套回從 IndexedDB 讀出的草稿；備援不是接在這份草稿之後（例如 IndexedDB 其實已寫入最新內容），
- * 或套用結果不是合法的專案時，原樣回傳 `stored`。
- * 套用後一個檔案都不剩（離開前刪光了）時回傳 null，與 IndexedDB 寫進空專案的結果相同：當作沒有草稿。
+ * 或套用結果不是合法的專案時，沿用 `stored`。
+ * 結果一個檔案都不剩（離開前刪光了）時回傳 null：當作沒有草稿。
  */
 export function applyDraftBackup(
   stored: StoredProjectDraft | null,
   backup: ProjectDraftBackup | null,
 ): ProjectDraft | null {
-  if (!backup?.bases.includes(stored?.id ?? null)) return stored;
+  // IndexedDB 可能停在刪光檔案的空專案：它的 id 仍是備援的基準，但本身當作沒有草稿
+  const fallback = stored?.files.length ? stored : null;
+
+  if (!backup?.bases.includes(stored?.id ?? null)) return fallback;
 
   const deleted = new Set(backup.deleted);
   const changed = new Map(backup.files.map(file => [file.path, file.content]));
@@ -202,6 +209,6 @@ export function applyDraftBackup(
       folders: backup.folders,
       openPaths: backup.openPaths,
       activePath: backup.activePath,
-    }) ?? stored
+    }) ?? fallback
   );
 }

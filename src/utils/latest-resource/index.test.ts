@@ -95,4 +95,47 @@ describe('createLatestResource', () => {
 
     await expect(first).resolves.toBeUndefined();
   });
+
+  it('開始建立新的那份時先讓目前那份 retire，建好才 dispose', async () => {
+    const current = { dispose: vi.fn(), retire: vi.fn() };
+    const latest = { dispose: vi.fn(), retire: vi.fn() };
+    const pending = Promise.withResolvers<typeof latest>();
+    const build = vi.fn().mockResolvedValueOnce(current).mockReturnValueOnce(pending.promise);
+    const replace = createLatestResource(build);
+
+    await replace('a');
+
+    expect(current.retire).not.toHaveBeenCalled();
+
+    const next = replace('b');
+
+    expect(current.retire).toHaveBeenCalledOnce();
+    expect(current.dispose).not.toHaveBeenCalled();
+
+    pending.resolve(latest);
+    await next;
+
+    expect(current.dispose).toHaveBeenCalledOnce();
+    expect(latest.retire).not.toHaveBeenCalled();
+    expect(latest.dispose).not.toHaveBeenCalled();
+  });
+
+  it('連續重建時過時的那份晚建完，不會讓最新那份 retire', async () => {
+    const slow = Promise.withResolvers<{ dispose: () => void; retire: () => void }>();
+    const stale = { dispose: vi.fn(), retire: vi.fn() };
+    const latest = { dispose: vi.fn(), retire: vi.fn() };
+    const build = vi.fn().mockReturnValueOnce(slow.promise).mockResolvedValueOnce(latest);
+    const replace = createLatestResource(build);
+
+    const first = replace('a');
+
+    await replace('b');
+
+    slow.resolve(stale);
+    await first;
+
+    expect(stale.dispose).toHaveBeenCalledOnce();
+    expect(latest.retire).not.toHaveBeenCalled();
+    expect(latest.dispose).not.toHaveBeenCalled();
+  });
 });

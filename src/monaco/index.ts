@@ -182,7 +182,8 @@ function createTsConfig(compilerOptions: Record<string, unknown> = {}): CreateDa
  * - Monaco 內建的 TypeScript worker 只看得到單一檔案，功能全部關掉，避免兩邊各報一次。
  * - 必須在建立任何 model 之前呼叫：旗標是同步設下的，之後 vue 語言的 onLanguage 才會讓出。
  * - 可以重複呼叫：worker 建立時就固定了 tsconfig 與套件版本，專案設定改變（例如切換樣板）時，
- *   以新的設定換掉整組語言服務；新的那組建好才換下目前那組，建立失敗或卡住時目前那組照常可用。
+ *   以新的設定換掉整組語言服務。目前那組的錯誤標示依的是舊設定，一開始重建就撤下；
+ *   補全、hover 等留到新的那組建好才換下，建立失敗或卡住時照常可用。
  */
 export async function activateProjectLanguageService(options: ProjectLanguageServiceOptions = {}) {
   if (IS_TEST_MODE) return;
@@ -221,39 +222,47 @@ async function buildProjectLanguageService({
 
   // 每組用自己的 owner：過時的那組晚一步建完被釋放時，只清掉自己標的錯誤，不會連最新那組一起清空
   const markersOwner = `project-${projectServiceCount}`;
-  let isDisposed = false;
+  let isRetired = false;
 
-  // 釋放後才回來的診斷（舊 worker 還留著 RETIRED_WORKER_LIFETIME）不再寫回 model
+  // 退場後才回來的診斷（舊 worker 還留著 RETIRED_WORKER_LIFETIME）不再寫回 model
   const markersEditor: typeof editor = {
     ...editor,
     setModelMarkers(...args) {
-      if (!isDisposed) {
+      if (!isRetired) {
         editor.setModelMarkers(...args);
       }
     },
   };
 
-  const disposables = [
-    volar.activateMarkers(worker, PROJECT_LANGUAGES, markersOwner, getSyncUris, markersEditor),
-    volar.activateAutoInsertion(worker, PROJECT_LANGUAGES, getSyncUris, editor),
-  ];
+  const markers = volar.activateMarkers(worker, PROJECT_LANGUAGES, markersOwner, getSyncUris, markersEditor);
+  const disposables = [volar.activateAutoInsertion(worker, PROJECT_LANGUAGES, getSyncUris, editor)];
+
+  // 專案設定一改，這組依舊設定標出的錯誤就不可信：拆掉 markers 會一併清空這組標出的錯誤，清完才擋掉之後的寫入
+  const retire = () => {
+    if (isRetired) return;
+
+    markers.dispose();
+    isRetired = true;
+  };
 
   const dispose = () => {
-    // 拆掉 markers 時會一併清空這組標出的錯誤；清完才擋掉之後的寫入
+    retire();
+
     for (const disposable of disposables) disposable.dispose();
 
-    isDisposed = true;
     setTimeout(() => worker.dispose(), RETIRED_WORKER_LIFETIME);
   };
 
   try {
-    disposables.push(await volar.registerProviders(worker, PROJECT_LANGUAGES, getSyncUris, languages));
+    const providers = await volar.registerProviders(worker, PROJECT_LANGUAGES, getSyncUris, languages);
+
+    disposables.push(providers);
   } catch (error) {
     dispose();
     throw error;
   }
 
-  return { dispose };
+  return { dispose, retire };
 }
 
 async function createVueWorker<T extends object>(createData: CreateData | Promise<CreateData>) {
