@@ -58,7 +58,7 @@ export function useProjectEditor() {
   /** 目前顯示在編輯器裡的檔案 */
   let shownPath: string | null = null;
   let isLanguageServiceStarted = false;
-  /** 語言服務目前採用的設定，用來判斷設定檔的變更是否真的需要重建 */
+  /** 最後一次要求語言服務採用的設定（建立中的也算），用來判斷設定檔的變更是否真的需要重建 */
   let appliedConfigKey: string | null = null;
 
   function getContent(path: string) {

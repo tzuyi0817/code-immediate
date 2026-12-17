@@ -3,7 +3,7 @@ export interface Disposable {
 }
 
 /**
- * 只保留最後一次要求建立的資源：每次呼叫都會釋放目前那一份，並以新的參數建立。
+ * 只保留最後一次要求建立的資源：新的那份建好才釋放目前那一份，建立失敗或卡住時目前那份照常可用。
  * 不等上一次建完才開始，所以一次卡住的建立不會擋住之後的重建；
  * 過時的那次建完時直接釋放，失敗也不再回報，只有最新一次的失敗交給呼叫端。
  */
@@ -16,13 +16,11 @@ export function createLatestResource<Options>(build: (options: Options) => Promi
 
     const own = generation;
 
-    current?.dispose();
-    current = null;
-
     try {
       const resource = await build(options);
 
       if (own === generation) {
+        current?.dispose();
         current = resource;
       } else {
         resource.dispose();

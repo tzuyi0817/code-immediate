@@ -105,7 +105,7 @@ onBeforeUnmount(() => {
             <font-awesome-icon
               icon="fa-solid fa-xmark"
               :class="[
-                'shrink-0 rounded-md p-1.5 text-base text-gray-500 transition-[color,background-color,transform] duration-150 [--fa-width:1em]',
+                'shrink-0 rounded-md p-1.5 text-base text-gray-500 transition-[color,background-color,scale] [--fa-width:1em]',
                 disabledClose
                   ? 'cursor-not-allowed opacity-50'
                   : 'cursor-pointer hover:bg-gray-100 hover:text-gray-900 active:scale-90',

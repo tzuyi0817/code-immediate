@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, provide, ref } from 'vue';
 import { useProjectStore } from '@/store';
 import { buildProjectTree } from '@/utils/project-tree';
 import { useEntryMode } from '../../hooks/use-entry-mode';
 import FileTreeInput from './FileTreeInput.vue';
 import FileTreeNode from './FileTreeNode.vue';
+import { SELECTED_PATH_KEY } from './selection';
 
 type Mode = 'new-file' | 'new-folder';
 
@@ -21,6 +22,8 @@ const projectStore = useProjectStore();
 const { mode, error, openKey, setMode, closeAfterPointer, keepOpen } = useEntryMode<Mode>();
 
 const tree = computed(() => buildProjectTree(projectStore.entries));
+
+provide(SELECTED_PATH_KEY, ref<string | null>(null));
 
 function onCreate(path: string) {
   const isNewFile = mode.value === 'new-file';
@@ -96,8 +99,19 @@ function onCreate(path: string) {
       />
     </ul>
 
+    <div
+      v-if="tree.length === 0 && !mode && disabled"
+      role="status"
+      aria-label="Loading files"
+      class="flex flex-1 items-center justify-center"
+    >
+      <font-awesome-icon
+        icon="fa-solid fa-spinner"
+        class="animate-spin text-2xl text-yellow-400"
+      />
+    </div>
     <p
-      v-if="tree.length === 0 && !mode"
+      v-else-if="tree.length === 0 && !mode"
       class="px-3 py-4 text-xs leading-normal text-gray-500"
     >
       No files yet. Create one to get started.

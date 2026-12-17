@@ -206,4 +206,59 @@ describe('FileTree', () => {
     expect(store.files.map(file => file.path)).toEqual(['index.html']);
     expect(screen.queryByRole('treeitem', { name: 'src' })).not.toBeInTheDocument();
   });
+
+  it('觸控時只有最後點選的那一列顯示動作按鈕，其餘列收起不佔位', async () => {
+    const { user } = setup();
+    const actionsOf = (name: string) => screen.getByRole('group', { name: `Actions for ${name}` });
+
+    expect(actionsOf('src')).toHaveClass('pointer-coarse:hidden');
+
+    await user.click(screen.getByRole('button', { name: 'src' }));
+
+    expect(actionsOf('src')).toHaveClass('pointer-coarse:opacity-100');
+    expect(actionsOf('src')).not.toHaveClass('pointer-coarse:hidden');
+    expect(actionsOf('public')).toHaveClass('pointer-coarse:hidden');
+
+    await user.click(screen.getByRole('button', { name: 'index.html' }));
+
+    expect(actionsOf('index.html')).toHaveClass('pointer-coarse:opacity-100');
+    expect(actionsOf('src')).toHaveClass('pointer-coarse:hidden');
+  });
+
+  it('改名後選取跟著新路徑，觸控時按鈕仍顯示', async () => {
+    const { user } = setup();
+    const actionsOf = (name: string) => screen.getByRole('group', { name: `Actions for ${name}` });
+
+    await user.click(screen.getByRole('button', { name: 'Foo.vue' }));
+    await user.click(screen.getByRole('button', { name: 'Rename src' }));
+
+    const input = screen.getByRole('textbox', { name: 'Rename src' });
+
+    await user.clear(input);
+    await user.type(input, 'app{Enter}');
+
+    expect(actionsOf('Foo.vue')).toHaveClass('pointer-coarse:opacity-100');
+
+    await user.click(screen.getByRole('button', { name: 'Rename Foo.vue' }));
+    await user.clear(screen.getByRole('textbox', { name: 'Rename Foo.vue' }));
+    await user.type(screen.getByRole('textbox', { name: 'Rename Foo.vue' }), 'Bar.vue{Enter}');
+
+    expect(actionsOf('Bar.vue')).toHaveClass('pointer-coarse:opacity-100');
+  });
+
+  it('沒有任何檔案時提示建立檔案', () => {
+    useProjectStore().setProject({ files: [], folders: [] });
+    renderComponent(FileTree);
+
+    expect(screen.getByText('No files yet. Create one to get started.')).toBeInTheDocument();
+    expect(screen.queryByRole('status', { name: 'Loading files' })).not.toBeInTheDocument();
+  });
+
+  it('停用期間（草稿還原完成前）顯示載入中，不提示建立檔案', () => {
+    useProjectStore().setProject({ files: [], folders: [] });
+    renderComponent(FileTree, { props: { disabled: true } });
+
+    expect(screen.getByRole('status', { name: 'Loading files' })).toBeInTheDocument();
+    expect(screen.queryByText('No files yet. Create one to get started.')).not.toBeInTheDocument();
+  });
 });

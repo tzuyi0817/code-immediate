@@ -175,6 +175,12 @@ describe('專案草稿', () => {
       expect(applyDraftBackup(null, backup)).toBeNull();
     });
 
+    it('備援把檔案全部刪除時回傳 null，而不是退回 stored', () => {
+      const backup = createDraftBackup([STORED], { ...DRAFT, files: [] });
+
+      expect(applyDraftBackup(STORED, backup)).toBeNull();
+    });
+
     it('還沒有任何草稿時，備援記下完整內容並可單獨還原', () => {
       const backup = createDraftBackup([{ id: null, files: [] }], DRAFT);
 
@@ -193,8 +199,10 @@ describe('專案草稿', () => {
       expect(loadDraftBackup()).toBeNull();
     });
 
-    it('超過上限時不寫入，並移除先前的備援', () => {
-      writeDraftBackup(createDraftBackup([STORED], edit(STORED)));
+    it('超過上限時不寫入，先前的備援保留', () => {
+      const previous = createDraftBackup([STORED], edit(STORED));
+
+      writeDraftBackup(previous);
 
       const huge = createDraftBackup([STORED], {
         ...DRAFT,
@@ -202,15 +210,19 @@ describe('專案草稿', () => {
       });
 
       expect(writeDraftBackup(huge)).toBe(false);
-      expect(loadDraftBackup()).toBeNull();
+      expect(loadDraftBackup()).toEqual(previous);
     });
 
-    it('localStorage 寫不進去時回傳 false，不丟錯', () => {
+    it('localStorage 寫不進去時回傳 false，不丟錯，先前的備援保留', () => {
+      const previous = createDraftBackup([STORED], edit(STORED));
+
+      writeDraftBackup(previous);
       vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
         throw new DOMException('full', 'QuotaExceededError');
       });
 
-      expect(writeDraftBackup(createDraftBackup([STORED], edit(STORED)))).toBe(false);
+      expect(writeDraftBackup(createDraftBackup([STORED], { ...DRAFT, activePath: null }))).toBe(false);
+      expect(loadDraftBackup()).toEqual(previous);
     });
 
     it.each([

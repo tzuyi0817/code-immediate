@@ -1,19 +1,6 @@
 import { customRef, onScopeDispose, ref, type Ref } from 'vue';
 import type { ProjectEntryError } from '@/types/project';
 
-export interface EntryMode<Mode extends string> {
-  mode: Ref<Mode | null>;
-  error: Ref<ProjectEntryError | null>;
-  /** 每次開啟都換一個值，輸入框以它為 key：同一個模式再開一次也會重新掛載、取得焦點 */
-  openKey: Ref<number>;
-  /** 立即切換模式並清掉錯誤，同時作廢尚未執行的關閉 */
-  setMode: (next: Mode | null) => void;
-  /** 輸入框失焦時呼叫，見 useEntryMode 的說明 */
-  closeAfterPointer: () => void;
-  /** 輸入框重新取得焦點時呼叫：作廢尚未執行的關閉 */
-  keepOpen: () => void;
-}
-
 /** 這些事件都代表「按著的指標已經放開，或不會再收到放開」；漏掉任何一個都會讓狀態卡在按著 */
 const POINTER_RELEASE_EVENTS = ['pointerup', 'pointercancel', 'contextmenu', 'dragstart'] as const;
 
@@ -67,11 +54,12 @@ function modeRef<Mode extends string>(): Ref<Mode | null> {
  * 這次點擊落到別列，等於沒點到。因此等指標放開、這次點擊處理完（下一個 task）才關；
  * 觸控的失焦發生在放開之後，同樣延到下一個 task，點擊已經派送完畢。
  */
-export function useEntryMode<Mode extends string>(): EntryMode<Mode> {
+export function useEntryMode<Mode extends string>() {
   trackPointer();
 
   const mode = modeRef<Mode>();
   const error = ref<ProjectEntryError | null>(null);
+  /** 每次開啟都換一個值，輸入框以它為 key：同一個模式再開一次也會重新掛載、取得焦點 */
   const openKey = ref(0);
   let generation = 0;
   let waiting: AbortController | null = null;
@@ -82,6 +70,7 @@ export function useEntryMode<Mode extends string>(): EntryMode<Mode> {
     waiting = null;
   }
 
+  /** 立即切換模式並清掉錯誤，同時作廢尚未執行的關閉 */
   function setMode(next: Mode | null) {
     invalidatePendingClose();
     mode.value = next;
@@ -90,6 +79,7 @@ export function useEntryMode<Mode extends string>(): EntryMode<Mode> {
     if (next !== null) openKey.value += 1;
   }
 
+  /** 輸入框失焦時呼叫，見 useEntryMode 的說明 */
   function closeAfterPointer() {
     invalidatePendingClose();
 

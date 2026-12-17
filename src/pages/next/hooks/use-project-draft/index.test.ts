@@ -2,6 +2,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { createApp, nextTick, type App } from 'vue';
 import { useProjectStore } from '@/store';
 import {
+  DRAFT_BACKUP_LIMIT,
   loadDraftBackup,
   loadProjectDraft,
   saveProjectDraft,
@@ -296,6 +297,49 @@ describe('useProjectDraft', () => {
       await settle();
 
       expect(loadDraftBackup()).toBeNull();
+    });
+
+    it('刪光所有檔案後 IndexedDB 沒寫成功就離開，重新開啟時視為沒有草稿，補上樣板寫入後清除備援', async () => {
+      const { store } = await setupRestored();
+
+      neverCommit();
+      store.deleteEntry('index.html');
+      store.deleteEntry('src');
+      await nextTick();
+      dispatchEvent(new Event('pagehide'));
+
+      const reopened = await reopen(STORED);
+
+      expect(reopened.result).toBe('empty');
+      expect(reopened.store.files).toEqual([]);
+
+      reopened.store.setProject({ files: [{ path: 'a.ts', content: '' }], folders: [] });
+      await settle();
+
+      expect(reopened.status.value).toBe('saved');
+      expect(loadDraftBackup()).toBeNull();
+    });
+
+    it('已套用的備援還沒寫回 IndexedDB，離開時新的備援超過上限，重新開啟仍以先前的備援還原', async () => {
+      const { store } = await setupRestored();
+
+      neverCommit();
+      store.updateFileContent('src/main.ts', 'session-1');
+      await nextTick();
+      dispatchEvent(new Event('pagehide'));
+
+      const second = await reopen(STORED);
+
+      expect(second.store.files).toEqual([DRAFT.files[0], { path: 'src/main.ts', content: 'session-1' }]);
+
+      neverCommit();
+      second.store.updateFileContent('index.html', 'x'.repeat(DRAFT_BACKUP_LIMIT));
+      await nextTick();
+      dispatchEvent(new Event('pagehide'));
+
+      const third = await reopen(STORED);
+
+      expect(third.store.files).toEqual([DRAFT.files[0], { path: 'src/main.ts', content: 'session-1' }]);
     });
   });
 

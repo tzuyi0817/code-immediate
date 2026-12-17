@@ -129,21 +129,20 @@ export function createDraftBackup(bases: readonly DraftSnapshot[], current: Proj
   };
 }
 
-/** 寫入備援；超過上限或 localStorage 寫不進去時放棄（連同舊的一起移除），回傳是否寫入 */
+/**
+ * 寫入備援；超過上限或 localStorage 寫不進去時只放棄這一份，回傳是否寫入。
+ * 舊的備援不動：它可能是上次套用後、還沒寫回 IndexedDB 的唯一一份；基準對不上的，下次還原時自然略過。
+ */
 export function writeDraftBackup(backup: ProjectDraftBackup) {
   const serialized = JSON.stringify({ version: DRAFT_VERSION, ...backup });
 
-  try {
-    if (serialized.length > DRAFT_BACKUP_LIMIT) {
-      throw new RangeError('備援超過上限');
-    }
+  if (serialized.length > DRAFT_BACKUP_LIMIT) return false;
 
+  try {
     localStorage.setItem(BACKUP_KEY, serialized);
 
     return true;
   } catch {
-    clearDraftBackup();
-
     return false;
   }
 }
@@ -179,6 +178,7 @@ export function clearDraftBackup() {
 /**
  * 把備援套回從 IndexedDB 讀出的草稿；備援不是接在這份草稿之後（例如 IndexedDB 其實已寫入最新內容），
  * 或套用結果不是合法的專案時，原樣回傳 `stored`。
+ * 套用後一個檔案都不剩（離開前刪光了）時回傳 null，與 IndexedDB 寫進空專案的結果相同：當作沒有草稿。
  */
 export function applyDraftBackup(
   stored: StoredProjectDraft | null,
@@ -192,10 +192,13 @@ export function applyDraftBackup(
   const kept = keptFiles.map(file => ({ path: file.path, content: changed.get(file.path) ?? file.content }));
   const keptPaths = new Set(kept.map(file => file.path));
   const added = backup.files.filter(file => !keptPaths.has(file.path));
+  const files = [...kept, ...added];
+
+  if (files.length === 0) return null;
 
   return (
     parseDraftContent({
-      files: [...kept, ...added],
+      files,
       folders: backup.folders,
       openPaths: backup.openPaths,
       activePath: backup.activePath,

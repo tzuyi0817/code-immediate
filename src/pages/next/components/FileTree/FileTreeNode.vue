@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, inject, ref } from 'vue';
 import { useProjectStore } from '@/store';
 import { getFileIcon } from '@/utils/file-icon';
-import { getDirName } from '@/utils/project-path';
+import { getDirName, isInside, normalizePath } from '@/utils/project-path';
 import { useEntryMode } from '../../hooks/use-entry-mode';
 import FileTreeInput from './FileTreeInput.vue';
 import { joinEntryPath } from './messages';
+import { SELECTED_PATH_KEY } from './selection';
 import type { ProjectTreeNode } from '@/utils/project-tree';
 
 type Mode = 'rename' | 'new-file' | 'new-folder' | 'delete';
@@ -25,10 +26,14 @@ const { node, depth = 0 } = defineProps<Props>();
 const projectStore = useProjectStore();
 const isOpen = ref(true);
 const { mode, error, openKey, setMode, closeAfterPointer, keepOpen } = useEntryMode<Mode>();
+const selectedPath = inject(SELECTED_PATH_KEY, ref(null));
 
 const isFolder = computed(() => node.kind === 'folder');
 
 const isActive = computed(() => projectStore.activePath === node.path);
+
+/** 觸控時顯示動作按鈕的列：最後點選的那一列；其餘列在觸控時收起，把寬度讓給檔名 */
+const isSelected = computed(() => selectedPath.value === node.path);
 
 const indent = computed(() => ({ paddingLeft: `${depth * INDENT_PX + ROW_PADDING_PX}px` }));
 
@@ -48,6 +53,8 @@ function startCreating(nextMode: 'new-file' | 'new-folder') {
 }
 
 function onSelect() {
+  selectedPath.value = node.path;
+
   if (isFolder.value) {
     isOpen.value = !isOpen.value;
 
@@ -70,10 +77,25 @@ function onCreate(name: string) {
   setMode(null);
 }
 
-function onRename(name: string) {
-  error.value = projectStore.renameEntry(node.path, joinEntryPath(getDirName(node.path), name));
+/** 改名後選取跟著搬到新路徑（選取的是這一列或它底下的項目時），和 store 搬移分頁的規則相同 */
+function followRename(from: string, to: string) {
+  const selected = selectedPath.value;
 
-  if (!error.value) setMode(null);
+  if (selected === null || (selected !== from && !isInside(selected, from))) return;
+
+  selectedPath.value = `${to}${selected.slice(from.length)}`;
+}
+
+function onRename(name: string) {
+  const from = node.path;
+  const to = normalizePath(joinEntryPath(getDirName(from), name));
+
+  error.value = projectStore.renameEntry(from, to);
+
+  if (error.value) return;
+
+  followRename(from, to);
+  setMode(null);
 }
 
 function onDelete() {
@@ -153,7 +175,12 @@ function onDelete() {
 
       <div
         v-else
-        class="flex gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+        role="group"
+        :aria-label="`Actions for ${node.name}`"
+        :class="[
+          'flex gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100',
+          isSelected ? 'pointer-coarse:opacity-100' : 'pointer-coarse:hidden',
+        ]"
       >
         <template v-if="isFolder">
           <button
