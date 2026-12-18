@@ -249,6 +249,48 @@ describe('FileTree', () => {
     expect(screen.getByRole('button', { name: 'Confirm delete index.html' })).toBeInTheDocument();
   });
 
+  it('用鍵盤按刪除後，焦點移到確認列的 Cancel', async () => {
+    const { user } = setup();
+
+    screen.getByRole('button', { name: 'Delete index.html' }).focus();
+    await user.keyboard('{Enter}');
+
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  });
+
+  it('取消刪除後，焦點回到這一列', async () => {
+    const { user } = setup();
+
+    screen.getByRole('button', { name: 'Delete index.html' }).focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard('{Enter}');
+
+    expect(screen.queryByRole('button', { name: 'Confirm delete index.html' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'index.html' })).toHaveFocus();
+  });
+
+  it('刪除確認中點選別列，焦點留在點選的那一列', async () => {
+    const { user } = setup();
+
+    await user.click(screen.getByRole('button', { name: 'Delete index.html' }));
+    await user.click(screen.getByRole('button', { name: 'main.ts' }));
+
+    expect(screen.getByRole('button', { name: 'main.ts' })).toHaveFocus();
+  });
+
+  it('焦點在確認列上時仍顯示紅底，不被聚焦底色蓋掉', async () => {
+    const { user } = setup();
+
+    screen.getByRole('button', { name: 'Delete index.html' }).focus();
+    await user.keyboard('{Enter}');
+
+    // eslint-disable-next-line testing-library/no-node-access -- 底色在列的容器上，沒有可查詢的角色
+    const row = screen.getByRole('button', { name: 'Confirm delete index.html' }).parentElement?.parentElement;
+
+    expect(row).toHaveClass('bg-red-500/14');
+    expect(row).not.toHaveClass('focus-within:bg-white/6');
+  });
+
   it('觸控時只有最後點選的那一列顯示動作按鈕，其餘列收起不佔位', async () => {
     const { user } = setup();
     const actionsOf = (name: string) => screen.getByRole('group', { name: `Actions for ${name}` });

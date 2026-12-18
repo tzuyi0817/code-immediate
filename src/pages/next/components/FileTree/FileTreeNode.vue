@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, ref, watch } from 'vue';
+import { computed, inject, nextTick, ref, useTemplateRef, watch } from 'vue';
 import { useProjectStore } from '@/store';
 import { getFileIcon } from '@/utils/file-icon';
 import { getDirName, isInside, normalizePath } from '@/utils/project-path';
@@ -27,10 +27,20 @@ const projectStore = useProjectStore();
 const isOpen = ref(true);
 const { mode, error, openKey, setMode, closeAfterPointer, keepOpen } = useEntryMode<Mode>();
 const selectedPath = inject(SELECTED_PATH_KEY, ref(null));
+const rowButtonRef = useTemplateRef<HTMLButtonElement>('rowButton');
+const cancelDeleteRef = useTemplateRef<HTMLButtonElement>('cancelDelete');
 
 const isFolder = computed(() => node.kind === 'folder');
 
 const isActive = computed(() => projectStore.activePath === node.path);
+
+const actionRowClass = computed(() => {
+  if (mode.value === 'delete') return 'bg-red-500/14';
+
+  if (isActive.value) return 'bg-primary/12';
+
+  return 'focus-within:bg-white/6 hover:bg-white/6';
+});
 
 /** 觸控時顯示動作按鈕的列：最後點選的那一列；其餘列在觸控時收起，把寬度讓給檔名 */
 const isSelected = computed(() => selectedPath.value === node.path);
@@ -52,10 +62,19 @@ function startCreating(nextMode: 'new-file' | 'new-folder') {
   setMode(nextMode);
 }
 
-/** 進入刪除確認時一併選取這一列：桌機 hover 可不經選取直接按垃圾桶，不選取的話點回原本選取的列不會觸發上面的 watch */
-function startDeleting() {
+/** 進入刪除確認時一併選取這一列 */
+async function startDeleting() {
   selectedPath.value = node.path;
   setMode('delete');
+  await nextTick();
+  cancelDeleteRef.value?.focus();
+}
+
+/** 取消刪除時把焦點還給這一列，鍵盤使用者不必從頭找回位置 */
+async function cancelDeleting() {
+  setMode(null);
+  await nextTick();
+  rowButtonRef.value?.focus();
 }
 
 function onSelect() {
@@ -140,12 +159,13 @@ watch(selectedPath, path => {
       :class="[
         'group relative flex h-6.5 items-center gap-1 pr-1.5 text-[13px] transition-colors',
         isActive
-          ? 'bg-primary/12 before:bg-primary text-white before:absolute before:inset-y-0 before:left-0 before:w-0.5'
-          : 'text-gray-300 focus-within:bg-white/6 hover:bg-white/6',
-        { 'bg-red-500/14': mode === 'delete' },
+          ? 'before:bg-primary text-white before:absolute before:inset-y-0 before:left-0 before:w-0.5'
+          : 'text-gray-300',
+        actionRowClass,
       ]"
     >
       <button
+        ref="rowButton"
         type="button"
         class="focus-visible:inset-ring-primary flex h-full min-w-0 flex-1 items-center gap-1.5 text-left outline-none focus-visible:inset-ring"
         :style="indent"
@@ -177,9 +197,10 @@ watch(selectedPath, path => {
           Delete
         </button>
         <button
+          ref="cancelDelete"
           type="button"
           class="rounded bg-white/10 px-1.5 text-gray-300 hover:bg-white/18"
-          @click="setMode(null)"
+          @click="cancelDeleting"
         >
           Cancel
         </button>

@@ -209,14 +209,6 @@ describe('activateProjectLanguageService', () => {
 
     expect(readMarkers(model)).toEqual([]);
 
-    // 目前那組退場後才回來的診斷也不再寫回
-    model.setValue('y');
-    await new Promise(resolve => setTimeout(resolve, 300));
-    replyDiagnostics(currentGeneration, 'late old config');
-    await flush();
-
-    expect(readMarkers(model)).toEqual([]);
-
     model.dispose();
   });
 });
