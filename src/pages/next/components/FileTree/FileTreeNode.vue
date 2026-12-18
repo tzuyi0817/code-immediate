@@ -77,6 +77,11 @@ async function cancelDeleting() {
   rowButtonRef.value?.focus();
 }
 
+/** 按住 Enter 時略過自動重複的 keydown：上面兩處把焦點移到別顆按鈕後，同一次按鍵不該接著觸發它 */
+function ignoreRepeatedEnter(event: KeyboardEvent) {
+  if (event.repeat) event.preventDefault();
+}
+
 function onSelect() {
   selectedPath.value = node.path;
 
@@ -163,6 +168,7 @@ watch(selectedPath, path => {
           : 'text-gray-300',
         actionRowClass,
       ]"
+      @keydown.enter="ignoreRepeatedEnter"
     >
       <button
         ref="rowButton"

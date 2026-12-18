@@ -46,6 +46,10 @@ function onEnter(event: KeyboardEvent) {
   if (isImeKey(event)) return;
 
   event.preventDefault();
+
+  // 按住 Enter 時，自動重複的 keydown 是開啟輸入框那一次按鍵的延續，不是送出
+  if (event.repeat) return;
+
   emit('submit', value.value);
 }
 

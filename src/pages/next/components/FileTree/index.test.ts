@@ -269,6 +269,37 @@ describe('FileTree', () => {
     expect(screen.getByRole('button', { name: 'index.html' })).toHaveFocus();
   });
 
+  it('在刪除按鈕上按住 Enter，重複的按鍵不會接著觸發 Cancel 與這一列', async () => {
+    const { store, user } = setup();
+
+    screen.getByRole('button', { name: 'Delete index.html' }).focus();
+    await user.keyboard('{Enter>4}');
+
+    expect(screen.getByRole('button', { name: 'Confirm delete index.html' })).toBeInTheDocument();
+    expect(store.activePath).toBeNull();
+  });
+
+  it('在改名按鈕上按住 Enter，輸入框不會被重複的按鍵以原名送出', async () => {
+    const { user } = setup();
+
+    screen.getByRole('button', { name: 'Rename index.html' }).focus();
+    await user.keyboard('{Enter>4}');
+
+    expect(screen.getByRole('textbox', { name: 'Rename index.html' })).toHaveValue('index.html');
+  });
+
+  it('在新增檔案按鈕上按住 Enter，輸入框不會被重複的按鍵以空名送出', async () => {
+    const { store, user } = setup();
+    const filesBefore = store.files;
+
+    screen.getByRole('button', { name: 'New file in src' }).focus();
+    await user.keyboard('{Enter>4}');
+
+    expect(screen.getByRole('textbox', { name: 'New file name' })).toHaveValue('');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(store.files).toBe(filesBefore);
+  });
+
   it('刪除確認中點選別列，焦點留在點選的那一列', async () => {
     const { user } = setup();
 
