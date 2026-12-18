@@ -279,6 +279,16 @@ describe('FileTree', () => {
     expect(store.activePath).toBeNull();
   });
 
+  it('在資料夾的刪除按鈕上按住 Enter，重複的按鍵不會接著觸發 Cancel，資料夾也不會被收合', async () => {
+    const { user } = setup();
+
+    screen.getByRole('button', { name: 'Delete src' }).focus();
+    await user.keyboard('{Enter>3}');
+
+    expect(screen.getByRole('button', { name: 'Confirm delete src' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: 'src' })).toHaveAttribute('aria-expanded', 'true');
+  });
+
   it('在改名按鈕上按住 Enter，輸入框不會被重複的按鍵以原名送出', async () => {
     const { user } = setup();
 
