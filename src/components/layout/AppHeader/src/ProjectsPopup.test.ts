@@ -6,13 +6,13 @@ import { useCodeContentStore, useFlagStore } from '@/store';
 import { renderComponent, router } from '@/test-utils/render';
 import { registerIcons } from '@/utils/register-icons';
 
-describe('AppHeader/ProjectsPopup Component', { timeout: 10000 }, () => {
+describe('AppHeader/ProjectsPopup 元件', { timeout: 10000 }, () => {
   const page = '1';
   const { id, title, HTML, CSS, JS, codeTemplate } = CODES_RESPONSE_RESULT_MAP[page].codeList[0];
 
   registerIcons();
 
-  it('renders the correct content', async () => {
+  it('顯示正確的內容', async () => {
     renderComponent(ProjectsPopup, { props: { modelValue: true } });
     expect(screen.getByRole('heading', { name: /projects/i })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: /fa-xmark/i })).toBeInTheDocument();
@@ -26,8 +26,8 @@ describe('AppHeader/ProjectsPopup Component', { timeout: 10000 }, () => {
     expect(screen.getByRole('button', { name: /pagination next/i })).toBeInTheDocument();
   });
 
-  describe('select project', () => {
-    it('not change code', async () => {
+  describe('選擇專案', () => {
+    it('程式碼未變更時直接載入專案', async () => {
       const codeContentStore = useCodeContentStore();
       let iframe: HTMLElement | null = null;
 
@@ -45,7 +45,7 @@ describe('AppHeader/ProjectsPopup Component', { timeout: 10000 }, () => {
       expect(codeContentStore.codeTemplate).toEqual(codeTemplate);
     });
 
-    it('changed code', async () => {
+    it('程式碼已變更時開啟提醒彈窗', async () => {
       useFlagStore().setChangeCodeFlag(true);
       const { emitted } = renderComponent(ProjectsPopup, { props: { modelValue: true } });
       const iframe = await screen.findByText('gsap example');
@@ -57,7 +57,7 @@ describe('AppHeader/ProjectsPopup Component', { timeout: 10000 }, () => {
     });
   });
 
-  it('go project page', async () => {
+  it('切換專案列表的頁碼', async () => {
     renderComponent(ProjectsPopup, { props: { modelValue: true } });
 
     await userEvent.click(await screen.findByRole('button', { name: /pagination next/i }));
@@ -67,7 +67,7 @@ describe('AppHeader/ProjectsPopup Component', { timeout: 10000 }, () => {
     expect(await screen.findByText(/gsap example/i)).toBeInTheDocument();
   });
 
-  it('delete project', async () => {
+  it('刪除專案', async () => {
     const { id: page2Id } = CODES_RESPONSE_RESULT_MAP[2].codeList[0];
 
     renderComponent(ProjectsPopup, { props: { modelValue: true } });

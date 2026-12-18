@@ -212,6 +212,12 @@ importers:
       file-saver:
         specifier: ^2.0.5
         version: 2.0.5
+      idb-keyval:
+        specifier: ^6.3.0
+        version: 6.3.0
+      jsonc-parser:
+        specifier: ^3.3.1
+        version: 3.3.1
       jszip:
         specifier: ^3.10.2
         version: 3.10.2
@@ -3288,6 +3294,9 @@ packages:
     resolution: {integrity: sha512-5gs5ytaNjBrh5Ow3zrvdUUY+0VxIuWVL4i9irt6friV+BqdCfmV11CQTWMiBYWHbXhco+J1kHfTOUkePhCDvMA==}
     engines: {node: '>=18'}
     hasBin: true
+
+  idb-keyval@6.3.0:
+    resolution: {integrity: sha512-um+2dgAWmYsu615EXpWVwSmapJhON0G43t3Ka/EVaohzPQXSMqKEqeDK/oIW3Ow+BXaF2PvSc+oBTFp793A5Ow==}
 
   identifier-regex@1.1.0:
     resolution: {integrity: sha512-SLX4H/vtcYlYnL7XqnuJKHU7Z8517TgsW9nmQiGOgMCjQ8V/deLYu6bEmbGoXe7WMMhc9+EUGyFFneHja8KabA==}
@@ -8847,6 +8856,8 @@ snapshots:
 
   husky@9.1.7:
     optional: true
+
+  idb-keyval@6.3.0: {}
 
   identifier-regex@1.1.0:
     dependencies:

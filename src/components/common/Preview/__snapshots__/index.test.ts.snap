@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`Preview component > preview the correct content 1`] = `
+exports[`Preview 元件 > 預覽正確的內容 1`] = `
 <iframe
   class="h-full w-full"
   frameborder="0"

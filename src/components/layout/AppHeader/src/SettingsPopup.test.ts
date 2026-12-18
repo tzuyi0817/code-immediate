@@ -5,13 +5,13 @@ import { useCodeContentStore } from '@/store';
 import { renderComponent } from '@/test-utils/render';
 import { registerIcons } from '@/utils/register-icons';
 
-describe('AppHeader/SettingPopup component', () => {
+describe('AppHeader/SettingsPopup 元件', () => {
   const TEST_CDN_URL = 'https://cdnjs.cloudflare.com/ajax/libs/customresource';
   const SPINNER = 'fa-spinner';
 
   registerIcons();
 
-  it('renders the correct content', () => {
+  it('顯示正確的內容', () => {
     renderComponent(SettingsPopup, { props: { modelValue: true } });
     expect(screen.getByRole('heading', { name: /cdn settings/i })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'fa-xmark' })).toBeInTheDocument();
@@ -29,7 +29,7 @@ describe('AppHeader/SettingPopup component', () => {
     expect(screen.getByRole('button', { name: /confirm/i })).toBeInTheDocument();
   });
 
-  it('change setting tab', async () => {
+  it('切換設定頁籤', async () => {
     renderComponent(SettingsPopup, { props: { modelValue: true } });
     const listItems = screen.getAllByRole('listitem');
     const cssTab = listItems.find(listItem => listItem.textContent === 'CSS');
@@ -47,7 +47,7 @@ describe('AppHeader/SettingPopup component', () => {
     ).toBeInTheDocument();
   });
 
-  it('search cdn resource', async () => {
+  it('搜尋 CDN 資源', async () => {
     renderComponent(SettingsPopup, { props: { modelValue: true } });
     await userEvent.type(screen.getByPlaceholderText(/search cdnjs resources/i), 's');
     expect(await screen.findByRole('img', { name: SPINNER })).toBeInTheDocument();
@@ -65,7 +65,7 @@ describe('AppHeader/SettingPopup component', () => {
     ).toBeInTheDocument();
   });
 
-  it('cdnjs search error', async () => {
+  it('cdnjs 搜尋失敗', async () => {
     renderComponent(SettingsPopup, { props: { modelValue: true } });
     await userEvent.type(screen.getByPlaceholderText(/search cdnjs resources/i), 'cdnjs');
     expect(await screen.findByRole('img', { name: SPINNER })).toBeInTheDocument();
@@ -73,7 +73,7 @@ describe('AppHeader/SettingPopup component', () => {
     expect(screen.queryByTitle(SPINNER)).not.toBeInTheDocument();
   });
 
-  it('add and delete custom cdn resource', async () => {
+  it('新增與刪除自訂的 CDN 資源', async () => {
     renderComponent(SettingsPopup, { props: { modelValue: true } });
     await userEvent.click(screen.getByRole('button', { name: /\+ custom resource/i }));
     const cdn = 'https://cdn.jsdelivr.net/npm/bootstrap@3.3.7/dist/css/bootstrap.min.css';

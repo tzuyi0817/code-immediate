@@ -8,19 +8,19 @@ import { registerIcons } from '@/utils/register-icons';
 
 vi.mock('@/utils/export-zip', () => ({ exportZip: vi.fn() }));
 
-describe('home page EditorMenu Component', async () => {
+describe('首頁 EditorMenu 元件', async () => {
   const formatText = 'Format Code';
 
   registerIcons();
 
-  it('renders the correct content', async () => {
+  it('顯示正確的內容', async () => {
     renderComponent(EditorMenu, {
       props: { model: 'HTML' },
     });
     expect(screen.getByRole('button', { name: /fa-angle-down/i })).toBeInTheDocument();
   });
 
-  it('show menu', async () => {
+  it('顯示選單', async () => {
     renderComponent(EditorMenu, {
       props: { model: 'HTML' },
     });
@@ -30,8 +30,8 @@ describe('home page EditorMenu Component', async () => {
     expect(screen.getByText('Embed Local File')).toBeInTheDocument();
   });
 
-  describe('format code', () => {
-    it('format success', async () => {
+  describe('格式化程式碼', () => {
+    it('格式化成功', async () => {
       renderComponent(EditorMenu, {
         props: { model: 'HTML' },
       });
@@ -46,7 +46,7 @@ describe('home page EditorMenu Component', async () => {
       vi.stubGlobal('prettier', void 0);
     });
 
-    it('format error', async () => {
+    it('格式化失敗', async () => {
       renderComponent(EditorMenu, {
         props: { model: 'HTML' },
       });
@@ -57,7 +57,7 @@ describe('home page EditorMenu Component', async () => {
       expect(useFlagStore().loadingType).toBe('Code formatter error');
     });
 
-    it("language isn't supported error", async () => {
+    it('語言不支援時顯示錯誤', async () => {
       renderComponent(EditorMenu, {
         props: { model: 'Custom' },
       });
@@ -69,7 +69,7 @@ describe('home page EditorMenu Component', async () => {
     });
   });
 
-  it('export code', async () => {
+  it('匯出程式碼', async () => {
     const module = await import('@/utils/export-zip');
 
     renderComponent(EditorMenu, {
@@ -81,7 +81,7 @@ describe('home page EditorMenu Component', async () => {
     expect(module.exportZip).toHaveBeenCalled();
   });
 
-  it('embed local file', async () => {
+  it('嵌入本機檔案', async () => {
     const openFilePicker = vi.spyOn(HTMLInputElement.prototype, 'click');
 
     renderComponent(EditorMenu, {

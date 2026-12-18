@@ -3,14 +3,14 @@ import { Drag } from '@/components/common';
 import { useFlagStore } from '@/store';
 import { renderComponent } from '@/test-utils/render';
 
-describe('Drag component', () => {
-  it('renders the correct content', () => {
+describe('Drag 元件', () => {
+  it('顯示正確的內容', () => {
     renderComponent(Drag, { props: { direction: 'x' } });
 
     expect(screen.getByTitle('drag')).toBeInTheDocument();
   });
 
-  it('drag col type c next', async () => {
+  it('水平拖曳，typeC 為 next', async () => {
     renderComponent(Drag, {
       props: {
         direction: 'x',
@@ -30,7 +30,7 @@ describe('Drag component', () => {
     expect(flagStore.isStartDrag).toBeFalsy();
   });
 
-  it('drag col type c previous', async () => {
+  it('水平拖曳，typeC 為 previous', async () => {
     renderComponent(Drag, {
       props: {
         direction: 'x',
@@ -50,7 +50,7 @@ describe('Drag component', () => {
     expect(flagStore.isStartDrag).toBeFalsy();
   });
 
-  it('drag col', async () => {
+  it('水平拖曳', async () => {
     renderComponent(Drag, {
       props: {
         direction: 'x',
@@ -69,7 +69,7 @@ describe('Drag component', () => {
     expect(flagStore.isStartDrag).toBeFalsy();
   });
 
-  it('drag row', async () => {
+  it('垂直拖曳', async () => {
     renderComponent(Drag, {
       props: {
         direction: 'y',
@@ -85,5 +85,23 @@ describe('Drag component', () => {
     await fireEvent.mouseMove(document, { clientX: 0, clientY: 20 });
     await fireEvent.mouseUp(document, { clientX: 0, clientY: 20 });
     expect(flagStore.isStartDrag).toBeFalsy();
+  });
+
+  it('thin 時改用細分隔線的樣式', () => {
+    renderComponent(Drag, { props: { direction: 'x', thin: true } });
+
+    const drag = screen.getByTitle('drag');
+
+    expect(drag).toHaveClass('bg-divider', 'w-1', 'cursor-col-resize');
+    expect(drag).not.toHaveClass('code-drag');
+  });
+
+  it.each([
+    { direction: 'x', expanded: 'after:-inset-x-[3px]', flush: 'after:inset-y-0' },
+    { direction: 'y', expanded: 'after:-inset-y-[3px]', flush: 'after:inset-x-0' },
+  ] as const)('thin 的可點擊範圍只往線的兩側擴，不沿著線凸出容器（$direction）', ({ direction, expanded, flush }) => {
+    renderComponent(Drag, { props: { direction, thin: true } });
+
+    expect(screen.getByTitle('drag')).toHaveClass(expanded, flush);
   });
 });

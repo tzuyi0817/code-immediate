@@ -4,10 +4,10 @@ import { Pagination } from '@/components/common';
 import { renderComponent } from '@/test-utils/render';
 import { registerIcons } from '@/utils/register-icons';
 
-describe('Pagination component', () => {
+describe('Pagination 元件', () => {
   registerIcons();
 
-  it('renders the pagination', () => {
+  it('顯示分頁', () => {
     renderComponent(Pagination, { props: { page: 1, pageSize: 2, total: 6 } });
 
     expect(screen.getByRole('button', { name: /pagination prev/i })).toBeInTheDocument();
@@ -17,7 +17,7 @@ describe('Pagination component', () => {
     expect(screen.getByText('3')).toBeInTheDocument();
   });
 
-  it('click the next button and prev button', async () => {
+  it('點擊下一頁與上一頁按鈕', async () => {
     renderComponent(Pagination, { props: { page: 1, pageSize: 2, total: 6 } });
 
     expect(screen.getByText('1')).toHaveClass('active');
@@ -29,7 +29,7 @@ describe('Pagination component', () => {
     expect(screen.getByText('2')).not.toHaveClass('active');
   });
 
-  it('click the page number', async () => {
+  it('點擊頁碼', async () => {
     renderComponent(Pagination, { props: { page: 1, pageSize: 2, total: 6 } });
 
     expect(screen.getByText('1')).toHaveClass('active');
@@ -38,7 +38,7 @@ describe('Pagination component', () => {
     expect(screen.getByText('1')).not.toHaveClass('active');
   });
 
-  it('click the page number and emit changePage', async () => {
+  it('點擊頁碼會 emit changePage', async () => {
     const pageSize = 2;
     const { emitted } = renderComponent(Pagination, { props: { page: 1, pageSize, total: 6 } });
 
@@ -47,7 +47,7 @@ describe('Pagination component', () => {
     expect(emitted('change')?.[0]).toEqual([3, pageSize]);
   });
 
-  it('click the quick next and prev button', async () => {
+  it('點擊快速往後與往前按鈕', async () => {
     const pagerCount = 3;
 
     renderComponent(Pagination, { props: { page: 1, pageSize: 2, pagerCount, total: 20 } });
@@ -58,7 +58,7 @@ describe('Pagination component', () => {
     expect(screen.getByText('1')).toHaveClass('active');
   });
 
-  it('renders the correct status when total is 0', () => {
+  it('total 為 0 時顯示正確的狀態', () => {
     renderComponent(Pagination, { props: { page: 1, pageSize: 2, total: 0 } });
 
     expect(screen.queryByRole('button', { name: /pagination prev/i })).toHaveAttribute('disabled');
@@ -66,14 +66,14 @@ describe('Pagination component', () => {
     expect(screen.queryByText('2')).not.toBeInTheDocument();
   });
 
-  it('renders the correct status when page is 1', () => {
+  it('在第 1 頁時顯示正確的狀態', () => {
     renderComponent(Pagination, { props: { page: 1, pageSize: 2, total: 10 } });
 
     expect(screen.queryByRole('button', { name: /pagination prev/i })).toHaveAttribute('disabled');
     expect(screen.queryByRole('button', { name: /pagination next/i })).not.toHaveAttribute('disabled');
   });
 
-  it('renders the correct status when page is last page', () => {
+  it('在最後一頁時顯示正確的狀態', () => {
     const page = 5;
 
     renderComponent(Pagination, { props: { page, pageSize: 2, total: 10 } });

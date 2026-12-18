@@ -12,4 +12,10 @@ export interface CreateData {
     compilerOptions?: Record<string, unknown>;
     vueCompilerOptions?: Partial<VueCompilerOptions>;
   };
+  /**
+   * 套件名稱 → 確切版本，從 CDN 抓型別時依此指定版本。
+   * 不能是 semver 範圍：列出套件內容的 API 只接受確切版本。
+   * 沒列到的套件抓最新版。
+   */
+  dependencies?: Record<string, string>;
 }

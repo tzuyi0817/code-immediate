@@ -1,5 +1,5 @@
 import { WebContainer, type FileSystemTree } from '@webcontainer/api';
-import { createApp } from 'vue';
+import { createApp, type MaybeRefOrGetter } from 'vue';
 import {
   createFakeWebContainer,
   FAKE_LOCKFILE,
@@ -14,7 +14,7 @@ vi.mock('@webcontainer/api', () => ({ WebContainer: { boot: vi.fn() } }));
 const files: FileSystemTree = { 'package.json': { file: { contents: '{}' } } };
 
 /** dev server 不會自己結束，預設讓它的 exit 永遠 pending */
-function setup(processes: Record<string, FakeProcessOptions> = {}) {
+function setup(processes: Record<string, FakeProcessOptions> = {}, source: MaybeRefOrGetter<FileSystemTree> = files) {
   const fake = createFakeWebContainer({ 'pnpm dev': { exit: new Promise<number>(() => {}) }, ...processes });
 
   vi.mocked(WebContainer.boot).mockResolvedValue(fake.container as unknown as WebContainer);
@@ -23,7 +23,7 @@ function setup(processes: Record<string, FakeProcessOptions> = {}) {
 
   const app = createApp({
     setup() {
-      composable = useWebContainer({ files });
+      composable = useWebContainer({ files: source });
 
       return () => null;
     },
@@ -48,6 +48,35 @@ describe('useWebContainer', () => {
     expect(status.value).toBe('idle');
     expect(previewUrl.value).toBeNull();
     expect(WebContainer.boot).not.toHaveBeenCalled();
+  });
+
+  it('檔案以 getter 提供時，在 start 當下才取值', async () => {
+    let current: FileSystemTree = { 'old.js': { file: { contents: '' } } };
+    const { start, container } = setup({}, () => current);
+
+    current = { 'new.js': { file: { contents: '' } } };
+    await start();
+
+    expect(container.mount).toHaveBeenCalledExactlyOnceWith({ 'new.js': { file: { contents: '' } } });
+  });
+
+  it('檔案寫入後提供檔案系統', async () => {
+    const { start, container, fileSystem } = setup();
+
+    expect(fileSystem.value).toBeNull();
+
+    await start();
+
+    expect(container.mount).toHaveBeenCalled();
+    expect(fileSystem.value).toBe(container.fs);
+  });
+
+  it('開機流程失敗時收回檔案系統', async () => {
+    const { start, fileSystem } = setup({ 'pnpm install': { exit: 1 } });
+
+    await start();
+
+    expect(fileSystem.value).toBeNull();
   });
 
   it('依序開機、寫入檔案、以 pnpm 安裝並啟動 dev server', async () => {
@@ -194,5 +223,44 @@ describe('useWebContainer', () => {
       vi.mocked(WebContainer.boot).mock.invocationCallOrder[1],
     );
     expect(second.status.value).toBe('starting');
+  });
+
+  it('restart 會關閉目前的實例，並以當下的檔案重新開機', async () => {
+    let current: FileSystemTree = { 'old.js': { file: { contents: '' } } };
+    const { start, restart, container, emit, status, previewUrl, lockfile } = setup({}, () => current);
+
+    await start();
+    emit('server-ready', 5173, FAKE_PREVIEW_URL);
+    expect(status.value).toBe('ready');
+
+    current = { 'new.js': { file: { contents: '' } } };
+    const restarted = restart();
+
+    expect(status.value).toBe('booting');
+    expect(previewUrl.value).toBeNull();
+    expect(lockfile.value).toBeNull();
+
+    await restarted;
+
+    expect(container.teardown).toHaveBeenCalledTimes(1);
+    expect(WebContainer.boot).toHaveBeenCalledTimes(2);
+    expect(container.mount).toHaveBeenLastCalledWith({ 'new.js': { file: { contents: '' } } });
+    expect(status.value).toBe('starting');
+  });
+
+  it('restart 之後，上一輪流程殘留的事件不再更新狀態', async () => {
+    const { start, restart, emit, status, previewUrl } = setup();
+
+    await start();
+
+    const restarted = restart();
+
+    // 這時新的一輪還沒註冊監聽，收到事件的只有上一輪留下的監聽
+    emit('server-ready', 5173, FAKE_PREVIEW_URL);
+
+    expect(status.value).toBe('booting');
+    expect(previewUrl.value).toBeNull();
+
+    await restarted;
   });
 });

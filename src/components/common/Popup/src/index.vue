@@ -80,28 +80,36 @@ onBeforeUnmount(() => {
 <template>
   <teleport to="body">
     <div
-      class="popup"
+      class="fixed z-20 select-none"
       role="dialog"
     >
       <template v-if="isDisplayPopup">
         <div
-          class="popup-overlay"
+          class="animate-fade-in fixed inset-0 bg-[rgb(10_12_16/0.55)] backdrop-blur-[2px] motion-reduce:animate-none"
           role="presentation"
           @click="manualClosePopup"
         ></div>
 
         <div
           ref="containerRef"
-          class="popup-container"
+          :class="[
+            'fixed top-1/2 left-1/2 w-[90%] max-w-xl transform-[translate(-50%,-50%)] overflow-hidden rounded-xl bg-white text-gray-800',
+            'before:bg-primary before:block before:h-0.75',
+            'shadow-[0_0_0_1px_rgb(0_0_0/0.06),0_24px_48px_-12px_rgb(0_0_0/0.45),0_8px_16px_-8px_rgb(0_0_0/0.3)]',
+          ]"
           v-bind="$attrs"
         >
-          <div class="popup-header">
-            <h3><slot name="header" /></h3>
+          <div class="flex w-full items-center justify-between gap-3 pt-4 pr-4 pb-3 pl-5">
+            <h3 class="text-base font-semibold text-gray-900"><slot name="header" /></h3>
 
             <font-awesome-icon
               icon="fa-solid fa-xmark"
-              class="popup-close"
-              :class="{ disabled: disabledClose }"
+              :class="[
+                'shrink-0 rounded-md p-1.5 text-base text-gray-500 transition-[color,background-color,scale] [--fa-width:1em]',
+                disabledClose
+                  ? 'cursor-not-allowed opacity-50'
+                  : 'cursor-pointer hover:bg-gray-100 hover:text-gray-900 active:scale-90',
+              ]"
               aria-label="fa-xmark"
               :aria-hidden="false"
               @click.stop="manualClosePopup"
@@ -109,7 +117,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div
-            class="popup-content"
+            class="flex max-h-[60dvh] w-full flex-col px-5 pt-1 pb-5"
             v-bind="contentAttrs"
           >
             <slot name="content" />
@@ -119,74 +127,3 @@ onBeforeUnmount(() => {
     </div>
   </teleport>
 </template>
-
-<style scoped lang="css">
-.popup {
-  position: fixed;
-  user-select: none;
-  z-index: 20;
-}
-
-.popup-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-}
-
-.popup-container {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  width: 90%;
-  max-width: 576px;
-  border-radius: 6px;
-  overflow: hidden;
-  filter: drop-shadow(0 4px 4px rgb(0 0 0 / 0.15));
-  transform: translate(-50%, -50%);
-}
-
-.popup-header {
-  width: 100%;
-  text-align: center;
-  background-color: #fcc800;
-  padding: 12px;
-  position: relative;
-
-  .popup-close {
-    position: absolute;
-    cursor: pointer;
-    top: 50%;
-    right: 12px;
-    font-size: 16px;
-    line-height: 1.5;
-    transform: translateY(-50%);
-    transition-property: color transform;
-    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
-    transition-duration: 150ms;
-  }
-
-  .popup-close.disabled {
-    cursor: not-allowed;
-    opacity: 0.5;
-  }
-
-  .popup-close:not(.disabled):hover {
-    color: #4a5565;
-  }
-
-  .popup-close:not(.disabled):active {
-    transform: translateY(-50%) scale(0.8);
-  }
-}
-
-.popup-content {
-  padding: 16px;
-  width: 100%;
-  max-height: 60dvh;
-  background-color: #ffffff;
-  display: flex;
-  flex-direction: column;
-}
-</style>

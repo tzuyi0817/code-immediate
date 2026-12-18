@@ -83,11 +83,14 @@ globalThis.onmessage = async message => {
   ts = await getTsConstructor();
   // worker.initialize 會接手 self.onmessage 以接收主執行緒送來的 createData，
   // 因此必須先註冊、再回報載入完成，createData 才不會落到已被替換掉的處理器上。
-  worker.initialize((ctx: monaco.worker.IWorkerContext, { tsconfig }: CreateData) => {
+  worker.initialize((ctx: monaco.worker.IWorkerContext, { tsconfig, dependencies = {} }: CreateData) => {
     // @volar/jsdelivr 在版本未指定時會抓 latest。TypeScript 7 起套件結構改為 /dist 且
     // 不再包含 lib/lib.*.d.ts，會導致所有內建型別（Array、Promise…）解析失敗；
     // worker 內實際載入的是 ts.version，型別檔必須釘在同一版本才一致。
-    const getPackageVersion = (packageName: string) => (packageName === 'typescript' ? ts.version : undefined);
+    // 其餘套件依專案 package.json 宣告的版本，避免抓到與專案不同大版本的型別。
+    const getPackageVersion = (packageName: string) => {
+      return packageName === 'typescript' ? ts.version : dependencies[packageName];
+    };
 
     const env: LanguageServiceEnvironment = {
       workspaceFolders: [asUri('/')],

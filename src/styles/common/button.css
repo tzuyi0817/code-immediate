@@ -1,10 +1,11 @@
 @layer components {
   button {
     outline-style: none;
+    cursor: pointer;
   }
 
   button:not(.no-scale):enabled:active {
-    transform: scale(0.9);
+    transform: scale(0.98);
   }
 
   button:disabled {
@@ -12,7 +13,7 @@
   }
 
   .btn {
-    border-radius: 4px;
+    border-radius: 6px;
     display: flex;
     justify-content: center;
     align-items: center;
@@ -22,6 +23,12 @@
     font-weight: 500;
     cursor: pointer;
     transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .btn:focus-visible {
+    box-shadow:
+      0 0 0 2px #ffffff,
+      0 0 0 4px rgb(252 200 0 / 0.8);
   }
 
   .btn:disabled {
@@ -79,8 +86,13 @@
   }
 
   .btn-gray {
-    color: #4a5565;
-    background-color: #cccccc;
+    color: #364153;
+    background-color: #f3f4f6;
+    box-shadow: inset 0 0 0 1px #d1d5dc;
+  }
+
+  .btn-gray:enabled:hover {
+    background-color: #e5e7eb;
   }
 
   .btn-select {
@@ -99,14 +111,43 @@
     color: #fcc800;
   }
 
-  .btn-gray:enabled:hover,
+  .btn-icon {
+    display: grid;
+    place-items: center;
+    border-radius: 4px;
+    color: #99a1af;
+    transition:
+      color 150ms cubic-bezier(0.4, 0, 0.2, 1),
+      background-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .btn-icon:enabled:hover,
+  .btn-icon:focus-visible {
+    color: #ffffff;
+    background-color: rgb(255 255 255 / 0.12);
+  }
+
+  .btn-icon-accent:enabled:hover,
+  .btn-icon-accent:focus-visible {
+    color: var(--color-primary);
+  }
+
+  .btn-icon-danger:enabled:hover,
+  .btn-icon-danger:focus-visible {
+    color: #ff6467;
+  }
+
+  .btn-icon:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
   .btn-yellow:enabled:hover {
     filter: brightness(105%);
   }
 
   .btn-red:enabled:hover,
   .btn-green:enabled:hover,
-  .btn-red:enabled:hover,
   .btn-select:enabled:hover {
     filter: brightness(110%);
   }

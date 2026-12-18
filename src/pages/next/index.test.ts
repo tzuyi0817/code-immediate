@@ -1,12 +1,25 @@
 import userEvent from '@testing-library/user-event';
-import { screen } from '@testing-library/vue';
+import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import { WebContainer } from '@webcontainer/api';
-import { createFakeWebContainer, FAKE_PREVIEW_URL, type FakeProcessOptions } from '@/test-utils/mocks/web-container';
+import { useProjectStore } from '@/store';
+import {
+  createFakeWebContainer,
+  FAKE_LOCKFILE,
+  FAKE_PREVIEW_URL,
+  type FakeProcessOptions,
+} from '@/test-utils/mocks/web-container';
 import { renderComponent } from '@/test-utils/render';
+import { loadProjectDraft, saveProjectDraft } from '@/utils/project-draft';
 import { resetWebContainer } from './hooks/use-web-container/boot';
 import NextPage from './index.vue';
 
 vi.mock('@webcontainer/api', () => ({ WebContainer: { boot: vi.fn() } }));
+// jsdom 沒有 IndexedDB，草稿的讀寫以 mock 取代；預設沒有草稿。離開頁面的備援用 localStorage，走真正的實作
+vi.mock('@/utils/project-draft', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/utils/project-draft')>()),
+  loadProjectDraft: vi.fn(() => Promise.resolve(null)),
+  saveProjectDraft: vi.fn(() => Promise.resolve()),
+}));
 
 interface SetupOptions {
   /** 文件是否處於 cross-origin isolation（jsdom 預設沒有這個全域） */
@@ -20,13 +33,31 @@ function setup({ isolated = true, processes }: SetupOptions = {}) {
   vi.stubGlobal('crossOriginIsolated', isolated);
   vi.mocked(WebContainer.boot).mockResolvedValue(fake.container as unknown as WebContainer);
 
-  return { ...fake, ...renderComponent(NextPage), user: userEvent.setup() };
+  return { ...fake, ...renderComponent(NextPage), webContainer: fake.container, user: userEvent.setup() };
 }
 
-describe('Next page', () => {
+/** Monaco 自己也會放 role="alert" 的播報元素，預覽區的訊息要限定在這個區域內找 */
+function getPreview() {
+  return screen.getByRole('region', { name: 'Preview' });
+}
+
+/** 把分隔線水平拖曳指定的距離後放開；useDrag 以滑鼠位移佔視窗寬度的比例換算 */
+async function dragHandle(handle: HTMLElement, movementX: number) {
+  await fireEvent.mouseDown(handle);
+  await fireEvent.mouseMove(document, { movementX });
+  await fireEvent.mouseUp(document);
+}
+
+function getWidth(element: HTMLElement) {
+  return Number(element.style.width.replace('vw', ''));
+}
+
+describe('Next 頁面', () => {
   afterEach(() => {
+    useProjectStore().setProject({ files: [], folders: [] });
     resetWebContainer();
-    vi.unstubAllGlobals();
+    // 不用 unstubAllGlobals：它會連 vitest.setup 的 ResizeObserver 一起還原，Monaco 的自動排版需要它
+    vi.stubGlobal('crossOriginIsolated', false);
     vi.clearAllMocks();
   });
 
@@ -35,6 +66,111 @@ describe('Next page', () => {
 
     expect(await screen.findByText('Starting dev server…')).toBeInTheDocument();
     expect(screen.queryByTitle('Preview')).not.toBeInTheDocument();
+  });
+
+  it('專案為空時載入預設的 ES6 樣板，並把它寫入 WebContainer', async () => {
+    const { webContainer } = setup();
+
+    await screen.findByText('Starting dev server…');
+
+    expect(useProjectStore().files.map(file => file.path)).toContain('src/counter.js');
+    expect(webContainer.mount).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        'package.json': { file: { contents: expect.stringContaining('"dev": "vite"') } },
+        src: { directory: expect.objectContaining({ 'main.js': expect.anything(), 'counter.js': expect.anything() }) },
+      }),
+    );
+  });
+
+  it('以檔案樹列出專案內容；瀏覽器不支援預覽時也一樣', async () => {
+    setup({ isolated: false });
+
+    expect(await screen.findByRole('treeitem', { name: 'counter.js' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: 'package.json' })).toBeInTheDocument();
+  });
+
+  it('已有專案內容時沿用，不以樣板覆蓋', async () => {
+    useProjectStore().setProject({ files: [{ path: 'package.json', content: '{}' }], folders: ['src'] });
+
+    const { webContainer } = setup();
+
+    await screen.findByText('Starting dev server…');
+
+    expect(webContainer.mount).toHaveBeenCalledExactlyOnceWith({
+      'package.json': { file: { contents: '{}' } },
+      src: { directory: {} },
+    });
+  });
+
+  it('有草稿時還原草稿，不載入預設樣板，並以草稿內容開機', async () => {
+    vi.mocked(loadProjectDraft).mockResolvedValueOnce({
+      id: 'draft-1',
+      files: [
+        { path: 'package.json', content: '{}' },
+        { path: 'draft.js', content: 'draft' },
+      ],
+      folders: [],
+      openPaths: ['draft.js'],
+      activePath: 'draft.js',
+    });
+
+    const { webContainer } = setup();
+
+    expect(await screen.findByRole('tab', { name: 'draft.js', selected: true })).toBeInTheDocument();
+    expect(screen.queryByRole('treeitem', { name: 'counter.js' })).not.toBeInTheDocument();
+
+    await screen.findByText('Starting dev server…');
+
+    expect(webContainer.mount).toHaveBeenCalledExactlyOnceWith({
+      'package.json': { file: { contents: '{}' } },
+      'draft.js': { file: { contents: 'draft' } },
+    });
+  });
+
+  it('草稿還原完成前不能新增檔案或資料夾，完成後才可以', async () => {
+    const draft = Promise.withResolvers<null>();
+
+    vi.mocked(loadProjectDraft).mockReturnValueOnce(draft.promise);
+    setup();
+
+    const files = screen.getByRole('navigation', { name: 'Files' });
+
+    expect(within(files).getByRole('button', { name: 'New file' })).toBeDisabled();
+    expect(within(files).getByRole('button', { name: 'New folder' })).toBeDisabled();
+
+    draft.resolve(null);
+
+    await waitFor(() => {
+      expect(within(files).getByRole('button', { name: 'New file' })).toBeEnabled();
+    });
+    expect(within(files).getByRole('button', { name: 'New folder' })).toBeEnabled();
+  });
+
+  it('安裝完成後 lockfile 成為專案的檔案並存進草稿，但不寫回 WebContainer', async () => {
+    const { webContainer } = setup();
+
+    expect(await screen.findByRole('treeitem', { name: 'pnpm-lock.yaml' })).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(saveProjectDraft).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          files: expect.arrayContaining([{ path: 'pnpm-lock.yaml', content: FAKE_LOCKFILE }]),
+        }),
+        expect.any(String),
+      );
+    });
+    expect(webContainer.fs.writeFile).not.toHaveBeenCalled();
+  });
+
+  it('開機後在檔案樹新增的檔案會寫入 WebContainer', async () => {
+    const { webContainer, user } = setup();
+
+    await screen.findByText('Starting dev server…');
+    await user.click(screen.getByRole('button', { name: 'New file in src' }));
+    await user.type(await screen.findByRole('textbox', { name: 'New file name' }), 'components/Foo.vue{Enter}');
+
+    await waitFor(() => expect(webContainer.fs.mkdir).toHaveBeenCalledWith('src/components', { recursive: true }));
+    await waitFor(() => expect(webContainer.fs.writeFile).toHaveBeenCalledWith('src/components/Foo.vue', ''));
   });
 
   it('安裝期間顯示最新一段輸出', async () => {
@@ -57,7 +193,7 @@ describe('Next page', () => {
   it('瀏覽器不支援時顯示提示，且不嘗試開機', () => {
     setup({ isolated: false });
 
-    expect(screen.getByRole('alert')).toHaveTextContent('This browser cannot run the preview');
+    expect(within(getPreview()).getByRole('alert')).toHaveTextContent('This browser cannot run the preview');
     expect(WebContainer.boot).not.toHaveBeenCalled();
     expect(screen.queryByTitle('Preview')).not.toBeInTheDocument();
   });
@@ -65,10 +201,177 @@ describe('Next page', () => {
   it('失敗時顯示錯誤訊息，按下 Retry 後重新開機', async () => {
     const { user } = setup({ processes: { 'pnpm install': { exit: 1 } } });
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('pnpm install');
+    expect(await within(getPreview()).findByRole('alert')).toHaveTextContent('pnpm install');
 
     await user.click(screen.getByRole('button', { name: 'Retry' }));
 
     expect(WebContainer.boot).toHaveBeenCalledTimes(2);
+  });
+
+  describe('切換樣板', () => {
+    it('專案原樣未動時，選擇樣板直接取代整個專案並重新開機', async () => {
+      const { webContainer, user } = setup();
+
+      await screen.findByRole('treeitem', { name: 'pnpm-lock.yaml' });
+      expect(screen.getByRole('button', { name: 'ES6', pressed: true })).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Vue' }));
+
+      expect(screen.queryByRole('button', { name: 'Replace' })).not.toBeInTheDocument();
+      expect(await screen.findByRole('treeitem', { name: 'App.vue' })).toBeInTheDocument();
+      expect(screen.queryByRole('treeitem', { name: 'counter.js' })).not.toBeInTheDocument();
+
+      await waitFor(() => expect(WebContainer.boot).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(webContainer.teardown).toHaveBeenCalledTimes(1));
+      await waitFor(() => {
+        expect(webContainer.mount).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            'package.json': { file: { contents: expect.stringContaining('"vue"') } },
+          }),
+        );
+      });
+      expect(await screen.findByRole('button', { name: 'Vue', pressed: true })).toBeInTheDocument();
+    });
+
+    it('有未存檔的變更時先以彈窗確認；取消則專案與 WebContainer 都不動', async () => {
+      const { webContainer, user } = setup();
+
+      await screen.findByRole('treeitem', { name: 'pnpm-lock.yaml' });
+      useProjectStore().createFile('src/extra.js', 'changed');
+
+      await user.click(screen.getByRole('button', { name: 'React' }));
+      await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+
+      expect(screen.getByRole('treeitem', { name: 'extra.js' })).toBeInTheDocument();
+      expect(WebContainer.boot).toHaveBeenCalledTimes(1);
+      expect(webContainer.teardown).not.toHaveBeenCalled();
+    });
+
+    it('確認後取代整個專案、關閉所有分頁並重新開機', async () => {
+      const { user } = setup();
+      const store = useProjectStore();
+
+      await screen.findByRole('treeitem', { name: 'pnpm-lock.yaml' });
+      store.createFile('src/extra.js', 'changed');
+      store.setActivePath('src/extra.js');
+
+      await user.click(screen.getByRole('button', { name: 'React' }));
+      await user.click(await screen.findByRole('button', { name: 'Replace' }));
+
+      expect(await screen.findByRole('treeitem', { name: 'App.tsx' })).toBeInTheDocument();
+      expect(screen.queryByRole('treeitem', { name: 'extra.js' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+      await waitFor(() => expect(WebContainer.boot).toHaveBeenCalledTimes(2));
+    });
+
+    it('瀏覽器不支援預覽時仍可切換樣板，但不嘗試開機', async () => {
+      const { user } = setup({ isolated: false });
+
+      await screen.findByRole('treeitem', { name: 'counter.js' });
+      await user.click(screen.getByRole('button', { name: 'Vue' }));
+
+      expect(await screen.findByRole('treeitem', { name: 'App.vue' })).toBeInTheDocument();
+      expect(WebContainer.boot).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('欄寬拖曳', () => {
+    const VIEWPORT_WIDTH = 1000;
+    /** 檔案樹與編輯器的預設寬度（vw） */
+    const TREE_WIDTH = 18;
+    const EDITOR_WIDTH = 41;
+    const originalInnerWidth = innerWidth;
+
+    function setupColumns() {
+      vi.stubGlobal('innerWidth', VIEWPORT_WIDTH);
+
+      const context = setup();
+      const [treeHandle, previewHandle] = screen.getAllByTitle('drag');
+
+      if (!treeHandle || !previewHandle) throw new Error('找不到分隔線');
+
+      return {
+        ...context,
+        treeHandle,
+        previewHandle,
+        tree: screen.getByRole('navigation', { name: 'Files' }),
+        editor: screen.getByRole('region', { name: 'Editor' }),
+      };
+    }
+
+    afterEach(() => {
+      vi.stubGlobal('innerWidth', originalInnerWidth);
+      vi.restoreAllMocks();
+    });
+
+    it('檔案樹與編輯器各有預設寬度，預覽佔剩下的空間', () => {
+      const { tree, editor } = setupColumns();
+
+      expect(getWidth(tree)).toBe(TREE_WIDTH);
+      expect(getWidth(editor)).toBe(EDITOR_WIDTH);
+      expect(getPreview().style.width).toBe('');
+    });
+
+    it('拖曳檔案樹右側的分隔線，檔案樹變寬、編輯器等量變窄', async () => {
+      const { tree, editor, treeHandle } = setupColumns();
+
+      await dragHandle(treeHandle, 50);
+
+      expect(getWidth(tree)).toBeCloseTo(TREE_WIDTH + 5);
+      expect(getWidth(editor)).toBeCloseTo(EDITOR_WIDTH - 5);
+    });
+
+    it('拖曳預覽左側的分隔線，只改變編輯器的寬度', async () => {
+      const { tree, editor, previewHandle } = setupColumns();
+
+      await dragHandle(previewHandle, -100);
+
+      expect(getWidth(editor)).toBeCloseTo(EDITOR_WIDTH - 10);
+      expect(getWidth(tree)).toBe(TREE_WIDTH);
+    });
+
+    it('任何一欄都不會被拖到小於下限', async () => {
+      const { tree, editor, treeHandle, previewHandle } = setupColumns();
+
+      await dragHandle(treeHandle, -90);
+      expect(getWidth(tree)).toBe(TREE_WIDTH);
+
+      await dragHandle(previewHandle, 320);
+
+      // 編輯器再寬下去，預覽就會小於下限
+      expect(getWidth(editor)).toBe(EDITOR_WIDTH);
+    });
+
+    it('檔案樹拖寬到 40vw 以上後，預覽左側的分隔線仍能左右拖曳', async () => {
+      const { tree, editor, treeHandle, previewHandle } = setupColumns();
+
+      await dragHandle(treeHandle, 250);
+
+      expect(getWidth(tree)).toBeCloseTo(TREE_WIDTH + 25);
+      expect(getWidth(editor)).toBeCloseTo(EDITOR_WIDTH - 25);
+
+      await dragHandle(previewHandle, 50);
+
+      expect(getWidth(editor)).toBeCloseTo(EDITOR_WIDTH - 20);
+
+      await dragHandle(previewHandle, -30);
+
+      expect(getWidth(editor)).toBeCloseTo(EDITOR_WIDTH - 23);
+    });
+
+    it('拖曳期間預覽的 iframe 不攔截滑鼠事件，放開後恢復', async () => {
+      const { emit, treeHandle } = setupColumns();
+
+      await screen.findByText('Starting dev server…');
+      emit('server-ready', 5173, FAKE_PREVIEW_URL);
+
+      const frame = await screen.findByTitle('Preview');
+
+      await fireEvent.mouseDown(treeHandle);
+      expect(frame).toHaveClass('pointer-events-none');
+
+      await fireEvent.mouseUp(document);
+      expect(frame).not.toHaveClass('pointer-events-none');
+    });
   });
 });

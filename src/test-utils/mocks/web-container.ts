@@ -22,7 +22,12 @@ interface FakeWebContainer {
     on: Mock<(event: string, listener: Listener) => () => boolean>;
     mount: Mock<() => Promise<void>>;
     spawn: Mock<(command: string, args: string[]) => Promise<FakeProcess>>;
-    fs: { readFile: Mock<() => Promise<string>> };
+    fs: {
+      readFile: Mock<() => Promise<string>>;
+      writeFile: Mock<(path: string, content: string) => Promise<void>>;
+      mkdir: Mock<(path: string, options: { recursive: true }) => Promise<string>>;
+      rm: Mock<(path: string, options: { recursive: boolean; force: boolean }) => Promise<void>>;
+    };
     teardown: Mock<() => void>;
   };
   /** 觸發 WebContainer 事件（server-ready、error…） */
@@ -53,7 +58,12 @@ export function createFakeWebContainer(processes: Record<string, FakeProcessOpti
     spawn: vi.fn((command: string, args: string[]) => {
       return Promise.resolve(createProcess(processes[[command, ...args].join(' ')]));
     }),
-    fs: { readFile: vi.fn(() => Promise.resolve(FAKE_LOCKFILE)) },
+    fs: {
+      readFile: vi.fn(() => Promise.resolve(FAKE_LOCKFILE)),
+      writeFile: vi.fn(() => Promise.resolve()),
+      mkdir: vi.fn((path: string) => Promise.resolve(path)),
+      rm: vi.fn(() => Promise.resolve()),
+    },
     teardown: vi.fn(),
   };
 

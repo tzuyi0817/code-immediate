@@ -1,5 +1,22 @@
 @import 'tailwindcss';
 
 @theme {
+  /* 品牌重點色：選取、焦點、作用中狀態 */
+  --color-primary: #fcc800;
   --color-secondary: #444857;
+  /* 面板之間的分隔線 */
+  --color-divider: rgb(54 65 83 / 0.6);
+  /* 編輯器與輸入區的底色 */
+  --color-editor: #1e1e1e;
+  /* 側邊面板的底色 */
+  --color-panel: #0c0c0d;
+
+  /* 淡入，例如彈窗的遮罩 */
+  --animate-fade-in: fade-in 200ms cubic-bezier(0.4, 0, 0.2, 1);
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
 }

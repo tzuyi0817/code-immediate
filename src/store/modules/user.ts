@@ -1,29 +1,24 @@
 import { defineStore } from 'pinia';
-import { deepClone } from '@/utils/common';
+import { computed, ref } from 'vue';
 import type { User } from '@/types/user';
 
-interface UserState {
-  user: Partial<User>;
-}
+export const useUserStore = defineStore(
+  'user',
+  () => {
+    const user = ref<Partial<User>>({});
 
-const defaultState: UserState = {
-  user: {},
-};
+    const isLogin = computed(() => Object.hasOwn(user.value, 'account'));
 
-export const useUserStore = defineStore('user', {
-  state: () => deepClone(defaultState),
-  getters: {
-    isLogin: state => {
-      return Object.hasOwn(state.user, 'account');
+    function setUser(nextUser: Partial<User>) {
+      user.value = nextUser;
+    }
+
+    return { user, isLogin, setUser };
+  },
+  {
+    persist: {
+      storage: localStorage,
+      pick: ['user'],
     },
   },
-  actions: {
-    setUser(user: Partial<User>) {
-      this.user = user;
-    },
-  },
-  persist: {
-    storage: localStorage,
-    pick: ['user'],
-  },
-});
+);

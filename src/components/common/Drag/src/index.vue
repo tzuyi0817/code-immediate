@@ -11,6 +11,8 @@ interface Props {
   unit?: '%' | 'vh' | 'vw';
   typeC?: 'next' | 'previous';
   limit?: Record<'min' | 'max', number>;
+  /** 細分隔線：平常只是一條線，滑鼠移上去才亮起；預設是舊版 18px 的把手 */
+  thin?: boolean;
 }
 
 interface DragTarget {
@@ -21,10 +23,20 @@ interface DragTarget {
 
 defineOptions({ name: 'Drag' });
 
-const { direction, dragA, dragB, dragC, unit = '%', typeC, limit = { min: 0, max: 100 } } = defineProps<Props>();
+/** 兩種外觀各自的底色樣式與粗細；`after` 是把細線的可點擊範圍往外擴 3px */
+const APPEARANCES = {
+  handle: { base: 'code-drag', x: 'w-[18px]', y: 'min-h-[18px]' },
+  thin: {
+    base: 'relative z-1 select-none bg-divider transition-colors hover:bg-primary/70 active:bg-primary/70 after:absolute',
+    x: 'w-1 after:inset-y-0 after:-inset-x-[3px]',
+    y: 'min-h-1 after:inset-x-0 after:-inset-y-[3px]',
+  },
+};
+
+const { direction, dragA, dragB, dragC, unit = '%', typeC, limit = { min: 0, max: 100 }, thin } = defineProps<Props>();
 const emit = defineEmits(['update:dragA', 'update:dragB', 'update:dragC']);
 const cursor = computed(() => (direction === 'x' ? 'cursor-col-resize' : 'cursor-row-resize'));
-const layout = computed(() => (direction === 'x' ? 'w-[18px]' : 'min-h-[18px]'));
+const appearance = computed(() => APPEARANCES[thin ? 'thin' : 'handle']);
 
 const { startDrag } = useDrag(dragCallback);
 
@@ -66,7 +78,7 @@ function calculateOffset(drag: string, offset: number) {
 
 <template>
   <div
-    :class="['code-drag', cursor, layout]"
+    :class="[appearance.base, cursor, appearance[direction]]"
     title="drag"
     @mousedown="startDrag"
   >

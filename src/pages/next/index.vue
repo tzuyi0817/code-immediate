@@ -1,9 +1,22 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
+import { Drag } from '@/components/common';
+import { useFlagStore, useProjectStore } from '@/store';
+import EditorTabs from './components/EditorTabs/index.vue';
+import FileTree from './components/FileTree/index.vue';
 import GithubLoginPrototype from './components/GithubLoginPrototype/index.vue';
-import { useWebContainer, type WebContainerStatus } from './hooks/use-web-container';
+import ProjectEditor from './components/ProjectEditor/index.vue';
+import TemplateMenu from './components/TemplateMenu/index.vue';
+import { useProjectDraft } from './hooks/use-project-draft';
+import { useProjectSync } from './hooks/use-project-sync';
+import { LOCKFILE_PATH, useWebContainer, type WebContainerStatus } from './hooks/use-web-container';
 import { isWebContainerSupported } from './hooks/use-web-container/support';
-import { MINIMAL_VITE_PROJECT } from './template';
+import {
+  createTemplateEntries,
+  DEFAULT_PROJECT_TEMPLATE,
+  findUnchangedTemplate,
+  type ProjectTemplate,
+} from './template';
 
 const STATUS_LABELS: Record<WebContainerStatus, string> = {
   idle: 'Waiting to start…',
@@ -17,9 +30,40 @@ const STATUS_LABELS: Record<WebContainerStatus, string> = {
 const ESCAPE = String.fromCodePoint(27);
 /** 終端機控制序列（顏色、游標移動）；原型只顯示純文字進度，正式的終端機在第三期 */
 const ANSI_PATTERN = new RegExp(String.raw`${ESCAPE}\[[\d;?]*[a-z]`, 'gi');
+const WIDTH_UNIT = 'vw';
+/** 每一欄至少保留的寬度（vw） */
+const MIN_COLUMN_WIDTH = 10;
+/** 檔案樹右側的分隔線：兩邊此消彼長，總寬不變，所以只需要擋下限 */
+const TREE_LIMIT = { min: MIN_COLUMN_WIDTH, max: 100 };
 
 const isSupported = isWebContainerSupported();
-const { status, previewUrl, error, output, lockfile, start } = useWebContainer({ files: MINIMAL_VITE_PROJECT });
+const projectStore = useProjectStore();
+const flagStore = useFlagStore();
+/** 檔案樹與編輯器的寬度；預覽佔剩下的空間，所以不另外記 */
+const treeWidth = ref(`18${WIDTH_UNIT}`);
+const editorWidth = ref(`41${WIDTH_UNIT}`);
+const { status, previewUrl, error, output, lockfile, fileSystem, start, restart } = useWebContainer({
+  files: () => takeSnapshot(),
+});
+const { takeSnapshot, adoptFile } = useProjectSync({ fileSystem });
+const { status: draftStatus, restore: restoreDraft } = useProjectDraft();
+/** 草稿還原完、專案內容確定之後才能切換樣板，否則還原會把剛選的樣板蓋掉 */
+const isProjectReady = ref(false);
+
+/** 專案與哪一份樣板原樣相同；lockfile 是安裝產生的，不算使用者的變更 */
+const unchangedTemplate = computed(() => findUnchangedTemplate(projectStore.entries, [LOCKFILE_PATH]));
+
+/** 雲端存檔接上之前，「未存檔的變更」指的是與樣板原樣不同 */
+const isDirty = computed(() => projectStore.files.length > 0 && unchangedTemplate.value === null);
+
+/** 預覽佔檔案樹與編輯器剩下的寬度；傳給預覽左側的分隔線當 drag-b，編輯器與預覽才都受每欄下限約束 */
+const previewWidth = computed(() => {
+  const usedWidth = [treeWidth.value, editorWidth.value].reduce((sum, width) => {
+    return sum + Number(width.slice(0, -WIDTH_UNIT.length));
+  }, 0);
+
+  return `${100 - usedWidth}${WIDTH_UNIT}`;
+});
 
 const latestOutput = computed(() => {
   const lines = output.value.map(chunk => chunk.replaceAll(ANSI_PATTERN, '').trim());
@@ -35,8 +79,29 @@ function closeInitLoading() {
   loadingBox.style.display = 'none';
 }
 
-onMounted(() => {
+/** 以樣板取代整個專案；依賴跟著換了，所以重新開機安裝，而不是只同步檔案 */
+function replaceProject(template: ProjectTemplate) {
+  projectStore.setProject(createTemplateEntries(template));
+
+  if (isSupported) restart();
+}
+
+watch(lockfile, content => {
+  if (content !== null) {
+    adoptFile(LOCKFILE_PATH, content);
+  }
+});
+
+onMounted(async () => {
   closeInitLoading();
+
+  if ((await restoreDraft()) === 'cancelled') return;
+
+  if (projectStore.files.length === 0) {
+    projectStore.setProject(createTemplateEntries(DEFAULT_PROJECT_TEMPLATE));
+  }
+
+  isProjectReady.value = true;
 
   if (isSupported) start();
 });
@@ -46,60 +111,110 @@ onMounted(() => {
   <main
     class="flex h-screen flex-col bg-black text-white"
     :data-lockfile="lockfile ? 'written' : 'pending'"
+    :data-draft="draftStatus"
   >
     <h1 class="sr-only">Code Immediate Next</h1>
 
     <github-login-prototype />
 
-    <div
-      v-if="!isSupported"
-      role="alert"
-      class="m-auto max-w-md p-6 text-center"
-    >
-      <p class="text-lg font-bold">This browser cannot run the preview.</p>
-      <p class="mt-2 text-sm text-gray-400">
-        The preview runs on WebContainer, which needs a cross-origin isolated page. Please open this page in a recent
-        version of Chrome or Edge.
-      </p>
-    </div>
+    <template-menu
+      :current="unchangedTemplate"
+      :is-dirty="isDirty"
+      :disabled="!isProjectReady"
+      @select="replaceProject"
+    />
 
-    <div
-      v-else-if="status === 'error'"
-      role="alert"
-      class="m-auto max-w-md p-6 text-center"
-    >
-      <p class="text-lg font-bold">{{ STATUS_LABELS.error }}</p>
-      <p class="mt-2 text-sm wrap-break-word text-gray-400">{{ error?.message }}</p>
-      <button
-        type="button"
-        class="mt-4 rounded bg-white px-4 py-1 text-black"
-        @click="start"
+    <div class="flex min-h-0 flex-1">
+      <file-tree
+        class="shrink-0"
+        :style="{ width: treeWidth }"
+        :disabled="!isProjectReady"
+      />
+
+      <drag
+        v-model:drag-a="treeWidth"
+        v-model:drag-b="editorWidth"
+        class="shrink-0"
+        direction="x"
+        thin
+        :unit="WIDTH_UNIT"
+        :limit="TREE_LIMIT"
+      />
+
+      <section
+        aria-label="Editor"
+        class="flex min-w-0 shrink-0 flex-col"
+        :style="{ width: editorWidth }"
       >
-        Retry
-      </button>
-    </div>
+        <editor-tabs />
+        <project-editor class="min-h-0 flex-1" />
+      </section>
 
-    <iframe
-      v-else-if="previewUrl"
-      :src="previewUrl"
-      title="Preview"
-      data-testid="preview-frame"
-      allow="cross-origin-isolated"
-      class="w-full flex-1 border-0 bg-white"
-    ></iframe>
+      <drag
+        v-model:drag-a="editorWidth"
+        :drag-b="previewWidth"
+        class="shrink-0"
+        direction="x"
+        thin
+        :unit="WIDTH_UNIT"
+        :limit="TREE_LIMIT"
+      />
 
-    <div
-      v-else
-      role="status"
-      class="m-auto max-w-md p-6 text-center"
-    >
-      <p
-        class="text-lg font-bold"
-        data-testid="boot-status"
+      <section
+        aria-label="Preview"
+        class="flex min-w-0 flex-1 flex-col"
       >
-        {{ STATUS_LABELS[status] }}
-      </p>
-      <p class="mt-2 h-5 truncate font-mono text-sm text-gray-400">{{ latestOutput }}</p>
+        <div
+          v-if="!isSupported"
+          role="alert"
+          class="m-auto max-w-md p-6 text-center"
+        >
+          <p class="text-lg font-bold">This browser cannot run the preview.</p>
+          <p class="mt-2 text-sm text-gray-400">
+            The preview runs on WebContainer, which needs a cross-origin isolated page. Please open this page in a
+            recent version of Chrome or Edge.
+          </p>
+        </div>
+
+        <div
+          v-else-if="status === 'error'"
+          role="alert"
+          class="m-auto max-w-md p-6 text-center"
+        >
+          <p class="text-lg font-bold">{{ STATUS_LABELS.error }}</p>
+          <p class="mt-2 text-sm wrap-break-word text-gray-400">{{ error?.message }}</p>
+          <button
+            type="button"
+            class="mt-4 rounded bg-white px-4 py-1 text-black"
+            @click="start"
+          >
+            Retry
+          </button>
+        </div>
+
+        <iframe
+          v-else-if="previewUrl"
+          :src="previewUrl"
+          title="Preview"
+          data-testid="preview-frame"
+          allow="cross-origin-isolated"
+          :class="['w-full flex-1 border-0 bg-white', { 'pointer-events-none': flagStore.isStartDrag }]"
+        ></iframe>
+
+        <div
+          v-else
+          role="status"
+          class="m-auto max-w-md p-6 text-center"
+        >
+          <p
+            class="text-lg font-bold"
+            data-testid="boot-status"
+          >
+            {{ STATUS_LABELS[status] }}
+          </p>
+          <p class="mt-2 h-5 truncate font-mono text-sm text-gray-400">{{ latestOutput }}</p>
+        </div>
+      </section>
     </div>
   </main>
 </template>

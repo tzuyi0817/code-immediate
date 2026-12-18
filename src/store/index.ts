@@ -4,6 +4,7 @@ import { STORAGE_PREFIX } from './constants';
 
 export { useCodeContentStore } from '@/store/modules/code-content';
 export { useFlagStore } from '@/store/modules/flag';
+export { useProjectStore } from '@/store/modules/project';
 export { useUserStore } from '@/store/modules/user';
 export * from './constants';
 

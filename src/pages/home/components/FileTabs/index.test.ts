@@ -4,12 +4,12 @@ import FileTabs from '@/pages/home/components/FileTabs/index.vue';
 import { renderComponent } from '@/test-utils/render';
 import { registerIcons } from '@/utils/register-icons';
 
-describe('home page FileTabs component', async () => {
+describe('首頁 FileTabs 元件', async () => {
   const props = { isShowPreview: true, currentModel: 'HTML' };
 
   registerIcons();
 
-  it('renders the correct content', async () => {
+  it('顯示正確的內容', async () => {
     renderComponent(FileTabs, { props });
 
     expect(screen.getByRole('button', { name: /index.html/i })).toBeInTheDocument();
@@ -20,7 +20,7 @@ describe('home page FileTabs component', async () => {
     expect(screen.getByRole('button', { name: /fa-angle-down/i })).toBeInTheDocument();
   });
 
-  it('change to sfc template', async () => {
+  it('切換成 SFC 模板', async () => {
     renderComponent(FileTabs, { props: { ...props, currentModel: 'VUE' } });
 
     expect(screen.getByRole('button', { name: /app.vue/i })).toBeInTheDocument();
@@ -30,7 +30,7 @@ describe('home page FileTabs component', async () => {
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   });
 
-  it('change editor model', async () => {
+  it('切換編輯器的 model', async () => {
     const { emitted } = renderComponent(FileTabs, { props });
     const updateCurrentModel = 'update:currentModel';
     const modelSelectContainer = screen.getByTestId('editor model select');

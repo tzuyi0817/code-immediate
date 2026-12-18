@@ -6,10 +6,10 @@ import { mockLogout } from '@/test-utils/mocks/user';
 import { renderComponent } from '@/test-utils/render';
 import { registerIcons } from '@/utils/register-icons';
 
-describe('AppHeader/LoginPopup component', () => {
+describe('AppHeader/LoginPopup 元件', () => {
   registerIcons();
 
-  it('renders the correct content', () => {
+  it('顯示正確的內容', () => {
     renderComponent(LoginPopup, { props: { modelValue: true } });
     expect(screen.getByRole('heading', { name: /log in!/i })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'fa-xmark' })).toBeInTheDocument();
@@ -19,14 +19,14 @@ describe('AppHeader/LoginPopup component', () => {
     expect(screen.getByRole('button', { name: /log in with github/i })).toBeInTheDocument();
   });
 
-  it('form fields should be required', async () => {
+  it('表單欄位為必填', async () => {
     renderComponent(LoginPopup, { props: { modelValue: true } });
     await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
     expect(screen.getByLabelText('Account')).toBeInvalid();
     expect(screen.getByLabelText('Password')).toBeInvalid();
   });
 
-  it('login success', async () => {
+  it('登入成功', async () => {
     const account = 'FAKE_ACCOUNT';
     const fakeSecret = 'FAKE_PASSWORD';
     const userStore = useUserStore();
@@ -42,7 +42,7 @@ describe('AppHeader/LoginPopup component', () => {
     expect(screen.getByText('login success')).toBeInTheDocument();
   });
 
-  it('login error', async () => {
+  it('登入失敗', async () => {
     const account = 'FAKE_ACCOUNT';
     const fakeSecret = 'FAKE_PASSWORD';
     const userStore = useUserStore();
@@ -58,7 +58,7 @@ describe('AppHeader/LoginPopup component', () => {
     expect(screen.getByText('Not authorized')).toBeInTheDocument();
   });
 
-  it('login with github', async () => {
+  it('以 GitHub 登入', async () => {
     renderComponent(LoginPopup, { props: { modelValue: true } });
 
     const openSpy = vi.spyOn(globalThis, 'open').mockImplementation(() => null);

@@ -15,11 +15,10 @@
   },
   "workbench.editor.splitInGroupLayout": "vertical",
   "terminal.integrated.shellIntegration.enabled": true,
-  "files.associations": {},
-  "typescript.tsdk": "node_modules/typescript/lib",
-  "tailwindCSS.experimental.configFile": {
-    "src/styles/tailwind.css": "src/**"
+  "files.associations": {
+    "*.css": "tailwindcss"
   },
+  "js/ts.tsdk.path": "node_modules/typescript/lib",
   "cSpell.words": [
     "VITE",
     "pinia",

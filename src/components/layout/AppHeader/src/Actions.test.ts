@@ -7,12 +7,12 @@ import { mockLogin, mockLogout } from '@/test-utils/mocks/user';
 import { renderComponent } from '@/test-utils/render';
 import { registerIcons } from '@/utils/register-icons';
 
-describe('AppHeader/Actions Component', () => {
+describe('AppHeader/Actions 元件', () => {
   const props = { defaultTitle: DEFAULT_TITLE, title: DEFAULT_TITLE };
 
   registerIcons();
 
-  it('renders the correct content', () => {
+  it('顯示正確的內容', () => {
     renderComponent(AppHeaderActions, { props });
 
     expect(screen.getByRole('button', { name: /fa-bars-staggered/i })).toBeInTheDocument();
@@ -25,43 +25,43 @@ describe('AppHeader/Actions Component', () => {
     expect(screen.getByRole('button', { name: /login/i })).toBeInTheDocument();
   });
 
-  it('open menu list', async () => {
+  it('開啟選單清單', async () => {
     renderComponent(AppHeaderActions, { props });
 
     await userEvent.click(screen.getByRole('button', { name: /fa-bars-staggered/i }));
     expect(screen.getByRole('list')).toBeInTheDocument();
   });
 
-  describe('correct show popup', () => {
-    it('templates popup', async () => {
+  describe('顯示對應的彈窗', () => {
+    it('模板彈窗', async () => {
       renderComponent(AppHeaderActions, { props });
 
       await userEvent.click(screen.getByText('ES6'));
       expect(await screen.findByRole('heading', { name: /templates/i })).toBeInTheDocument();
     });
 
-    it('settings popup', async () => {
+    it('設定彈窗', async () => {
       renderComponent(AppHeaderActions, { props });
 
       await userEvent.click(screen.getByRole('img', { name: /fa-gear/i }));
       expect(await screen.findByRole('heading', { name: /cdn settings/i })).toBeInTheDocument();
     });
 
-    it('signup popup', async () => {
+    it('註冊彈窗', async () => {
       renderComponent(AppHeaderActions, { props });
 
       await userEvent.click(screen.getByRole('button', { name: /signup/i }));
       expect(await screen.findByRole('heading', { name: /sign up!/i })).toBeInTheDocument();
     });
 
-    it('login popup', async () => {
+    it('登入彈窗', async () => {
       renderComponent(AppHeaderActions, { props });
 
       await userEvent.click(screen.getByRole('button', { name: /login/i }));
       expect(await screen.findByRole('heading', { name: /log in!/i })).toBeInTheDocument();
     });
 
-    it('projects popup', async () => {
+    it('專案彈窗', async () => {
       mockLogin();
       renderComponent(AppHeaderActions, { props });
 
@@ -70,7 +70,7 @@ describe('AppHeader/Actions Component', () => {
       mockLogout();
     });
 
-    it('remind popup', async () => {
+    it('提醒彈窗', async () => {
       useFlagStore().setChangeCodeFlag(true);
       renderComponent(AppHeaderActions, { props });
 
@@ -79,15 +79,15 @@ describe('AppHeader/Actions Component', () => {
     });
   });
 
-  describe('save code', () => {
-    it('not logged in save code', async () => {
+  describe('儲存程式碼', () => {
+    it('未登入時儲存程式碼', async () => {
       renderComponent(AppHeaderActions, { props });
 
       await userEvent.click(screen.getByRole('img', { name: /fa-cloud-arrow-up/i }));
       expect(await screen.findByRole('heading', { name: /log in!/i })).toBeInTheDocument();
     });
 
-    it('logged in save new code', async () => {
+    it('登入後儲存新的程式碼', async () => {
       const codeContentStore = useCodeContentStore();
       const flagStore = useFlagStore();
 
@@ -101,7 +101,7 @@ describe('AppHeader/Actions Component', () => {
       expect(screen.getByText('save code success')).toBeInTheDocument();
     });
 
-    it('logged in update code', async () => {
+    it('登入後更新程式碼', async () => {
       const codeContentStore = useCodeContentStore();
       const codeId = 'put123';
 
@@ -114,7 +114,7 @@ describe('AppHeader/Actions Component', () => {
     });
   });
 
-  it('share button render and interact', async () => {
+  it('分享按鈕的顯示與互動', async () => {
     const codeContentStore = useCodeContentStore();
     const codeId = '123';
     const mockedWriteText = vi.fn();
@@ -143,13 +143,13 @@ describe('AppHeader/Actions Component', () => {
     vi.resetAllMocks();
   });
 
-  it('link to github', async () => {
+  it('連到 GitHub', async () => {
     renderComponent(AppHeaderActions, { props });
 
     expect(screen.getByRole('link')).toHaveAttribute('href', 'https://github.com/tzuyi0817/code-immediate');
   });
 
-  it('logout', async () => {
+  it('登出', async () => {
     const userStore = useUserStore();
 
     renderComponent(AppHeaderActions, { props });

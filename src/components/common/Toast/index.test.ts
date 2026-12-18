@@ -2,8 +2,8 @@ import { fireEvent, screen, waitFor } from '@testing-library/vue';
 import { nextTick } from 'vue';
 import { closeAllToast, showToast } from '@/components/common';
 
-describe('Toast Component', () => {
-  it('open toast', async () => {
+describe('Toast 元件', () => {
+  it('開啟 toast', async () => {
     const message = 'open toast';
 
     showToast({ message, type: 'success' });
@@ -13,7 +13,7 @@ describe('Toast Component', () => {
     expect(screen.getByRole('alert')).toHaveClass('success');
   });
 
-  it('close toast', async () => {
+  it('關閉 toast', async () => {
     const message = 'close toast';
     const duration = 10;
     const { close } = showToast({ message, type: 'success', duration });
@@ -29,8 +29,8 @@ describe('Toast Component', () => {
     });
   });
 
-  describe('other toast type', () => {
-    it('error toast', async () => {
+  describe('其他類型的 toast', () => {
+    it('錯誤 toast', async () => {
       const message = 'error toast';
 
       showToast({ message, type: 'error' });
@@ -39,7 +39,7 @@ describe('Toast Component', () => {
       expect(screen.getAllByRole('alert')[1]).toHaveClass('error');
     });
 
-    it('warn toast', async () => {
+    it('警告 toast', async () => {
       const message = 'warn toast';
 
       showToast({ message, type: 'warn' });
@@ -49,7 +49,7 @@ describe('Toast Component', () => {
     });
   });
 
-  it('close all toast', async () => {
+  it('關閉所有 toast', async () => {
     const toasts = screen.getAllByRole('alert');
 
     closeAllToast();
