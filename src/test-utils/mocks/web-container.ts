@@ -4,6 +4,68 @@ export const FAKE_LOCKFILE = "lockfileVersion: '9.0'\n";
 export const FAKE_PREVIEW_URL = 'https://abc--5173--local.webcontainer.io';
 
 type Listener = (...args: unknown[]) => void;
+type WatchListener = (event: 'rename' | 'change', filename: string) => void;
+type DiskContent = string | Uint8Array;
+
+interface FakeDirectoryEntry {
+  name: string;
+  isDirectory: () => boolean;
+}
+
+export interface FakeDisk {
+  readdir: Mock<(path: string, options: { withFileTypes: true }) => Promise<FakeDirectoryEntry[]>>;
+  readFile: Mock<(path: string, encoding?: string) => Promise<DiskContent>>;
+  /** 把磁碟內容整個換成指定的檔案與空資料夾，模擬 WebContainer 內的行程改了檔案 */
+  setContents: (files: Record<string, DiskContent>, emptyFolders?: readonly string[]) => void;
+}
+
+/**
+ * 可以用 readdir／readFile 讀的假磁碟。
+ * `readFile` 帶 encoding 時固定回傳 lockfile（開機流程讀回 lockfile 用），不帶時回傳磁碟上的位元組。
+ */
+export function createFakeDisk(
+  initialFiles: Record<string, DiskContent> = {},
+  initialEmptyFolders: readonly string[] = [],
+): FakeDisk {
+  let files = new Map(Object.entries(initialFiles));
+  let emptyFolders = [...initialEmptyFolders];
+
+  function listChildren(directory: string): FakeDirectoryEntry[] {
+    const prefix = directory === '.' ? '' : `${directory}/`;
+    /** 直接子項的名稱 → 是否為資料夾 */
+    const kinds = new Map<string, boolean>();
+
+    function add(path: string, isFolder: boolean) {
+      if (!path.startsWith(prefix) || path.length === prefix.length) return;
+
+      const [name = '', ...rest] = path.slice(prefix.length).split('/');
+
+      kinds.set(name, isFolder || rest.length > 0);
+    }
+
+    for (const path of files.keys()) add(path, false);
+    for (const path of emptyFolders) add(path, true);
+
+    return [...kinds].map(([name, isFolder]) => ({ name, isDirectory: () => isFolder }));
+  }
+
+  return {
+    readdir: vi.fn((path: string) => Promise.resolve(listChildren(path))),
+    readFile: vi.fn((path: string, encoding?: string) => {
+      if (encoding) return Promise.resolve(FAKE_LOCKFILE);
+
+      const content = files.get(path);
+
+      if (content === undefined) return Promise.reject(new Error(`ENOENT: ${path}`));
+
+      return Promise.resolve(typeof content === 'string' ? new TextEncoder().encode(content) : content);
+    }),
+    setContents(nextFiles, nextEmptyFolders = []) {
+      files = new Map(Object.entries(nextFiles));
+      emptyFolders = [...nextEmptyFolders];
+    },
+  };
+}
 
 export interface FakeProcessOptions {
   /** 行程輸出的文字片段 */
@@ -30,8 +92,8 @@ interface FakeWebContainer {
     on: Mock<(event: string, listener: Listener) => () => boolean>;
     mount: Mock<() => Promise<void>>;
     spawn: Mock<(command: string, args: string[], options?: unknown) => Promise<FakeProcess>>;
-    fs: {
-      readFile: Mock<() => Promise<string>>;
+    fs: FakeDisk & {
+      watch: Mock<(path: string, options: { recursive: true }, listener: WatchListener) => { close: Mock<() => void> }>;
       writeFile: Mock<(path: string, content: string) => Promise<void>>;
       mkdir: Mock<(path: string, options: { recursive: true }) => Promise<string>>;
       rm: Mock<(path: string, options: { recursive: boolean; force: boolean }) => Promise<void>>;
@@ -44,6 +106,10 @@ interface FakeWebContainer {
   findProcess: (commandLine: string) => FakeProcess | undefined;
   /** 觸發 WebContainer 事件（server-ready、error…） */
   emit: (event: string, ...args: unknown[]) => void;
+  /** 觸發檔案監看的事件：WebContainer 內有行程動了這個路徑 */
+  emitFileChange: (filename: string) => void;
+  /** 最近一次 fs.watch 回傳的監看器 */
+  getWatcher: () => { close: Mock<() => void> } | undefined;
 }
 
 export function createFakeProcess({ chunks = [], exit = 0 }: FakeProcessOptions = {}): FakeProcess {
@@ -69,6 +135,8 @@ export function createFakeWebContainer(processes: Record<string, FakeProcessOpti
   const listeners = new Map<string, Listener>();
   const spawned: FakeProcess[] = [];
   const latestByCommandLine = new Map<string, FakeProcess>();
+  let watchListener: WatchListener | undefined;
+  let watcher: { close: Mock<() => void> } | undefined;
   const container = {
     on: vi.fn((event: string, listener: Listener) => {
       listeners.set(event, listener);
@@ -86,7 +154,13 @@ export function createFakeWebContainer(processes: Record<string, FakeProcessOpti
       return Promise.resolve(process);
     }),
     fs: {
-      readFile: vi.fn(() => Promise.resolve(FAKE_LOCKFILE)),
+      ...createFakeDisk(),
+      watch: vi.fn((_path: string, _options: { recursive: true }, listener: WatchListener) => {
+        watchListener = listener;
+        watcher = { close: vi.fn() };
+
+        return watcher;
+      }),
       writeFile: vi.fn(() => Promise.resolve()),
       mkdir: vi.fn((path: string) => Promise.resolve(path)),
       rm: vi.fn(() => Promise.resolve()),
@@ -98,5 +172,12 @@ export function createFakeWebContainer(processes: Record<string, FakeProcessOpti
     listeners.get(event)?.(...args);
   }
 
-  return { container, processes: spawned, findProcess: commandLine => latestByCommandLine.get(commandLine), emit };
+  return {
+    container,
+    processes: spawned,
+    findProcess: commandLine => latestByCommandLine.get(commandLine),
+    emit,
+    emitFileChange: filename => watchListener?.('change', filename),
+    getWatcher: () => watcher,
+  };
 }

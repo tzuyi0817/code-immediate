@@ -335,6 +335,42 @@ describe('Next 頁面', () => {
     });
   });
 
+  it('在終端機安裝套件後，package.json 與 lockfile 的變更出現在檔案樹、編輯器與草稿', async () => {
+    const { webContainer, emitFileChange } = setup();
+    const store = useProjectStore();
+
+    await waitFor(() => expect(webContainer.fs.watch).toHaveBeenCalledTimes(1));
+    await screen.findByRole('treeitem', { name: 'package.json' });
+    store.setActivePath('package.json');
+
+    // 模擬 `pnpm add dayjs` 跑完：package.json 多了依賴、lockfile 被寫出來，node_modules 也多了東西
+    const packageJson = '{"dependencies":{"dayjs":"^1.11.0"}}';
+    const projectFiles = Object.fromEntries(store.files.map(file => [file.path, file.content]));
+
+    webContainer.fs.setContents({
+      ...projectFiles,
+      'package.json': packageJson,
+      'pnpm-lock.yaml': 'lockfileVersion: 9\n',
+      'node_modules/dayjs/index.js': 'module.exports = {}',
+    });
+    emitFileChange('node_modules/dayjs/index.js');
+    emitFileChange('package.json');
+    emitFileChange('pnpm-lock.yaml');
+
+    expect(await screen.findByRole('treeitem', { name: 'pnpm-lock.yaml' })).toBeInTheDocument();
+    expect(screen.queryByRole('treeitem', { name: 'node_modules' })).not.toBeInTheDocument();
+    expect(store.files).toContainEqual({ path: 'package.json', content: packageJson });
+    expect(store.activePath).toBe('package.json');
+
+    await waitFor(() => {
+      expect(saveProjectDraft).toHaveBeenLastCalledWith(
+        expect.objectContaining({ files: expect.arrayContaining([{ path: 'package.json', content: packageJson }]) }),
+        expect.any(String),
+      );
+    });
+    expect(webContainer.fs.writeFile).not.toHaveBeenCalled();
+  });
+
   describe('終端機面板', () => {
     const VIEWPORT_HEIGHT = 1000;
     /** 面板的預設高度（vh） */

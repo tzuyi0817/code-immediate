@@ -1,4 +1,11 @@
-import { listFolderPaths } from '@/utils/project-files';
+import {
+  createFile,
+  createFolder,
+  deleteEntry,
+  getEntryKind,
+  listFolderPaths,
+  updateFileContent,
+} from '@/utils/project-files';
 import { getAncestors } from '@/utils/project-path';
 import type { ProjectEntries } from '@/types/project';
 
@@ -52,4 +59,38 @@ export function diffProjectEntries(previous: ProjectEntries, next: ProjectEntrie
     ...writtenFiles.map((file): FileSystemOperation => ({ type: 'write', path: file.path, content: file.content })),
     ...removedRoots.filter(path => !isRetyped(path)).map(toOperation),
   ];
+}
+
+/** 檔案已存在就換內容，不存在就新增；內容相同、路徑不合法或被資料夾佔用時原樣回傳 */
+function upsertFile(entries: ProjectEntries, path: string, content: string): ProjectEntries {
+  if (entries.files.some(file => file.path === path && file.content === content)) return entries;
+
+  const result =
+    getEntryKind(entries, path) === 'file'
+      ? updateFileContent(entries, path, content)
+      : createFile(entries, path, content);
+
+  return result.ok ? result.entries : entries;
+}
+
+function applyOperation(entries: ProjectEntries, operation: FileSystemOperation): ProjectEntries {
+  const { type, path } = operation;
+
+  if (type === 'write') return upsertFile(entries, path, operation.content);
+
+  const result = type === 'mkdir' ? createFolder(entries, path) : deleteEntry(entries, path);
+
+  return result.ok ? result.entries : entries;
+}
+
+/**
+ * 把一串檔案系統操作套到專案內容上，是 `diffProjectEntries` 的反方向：
+ * 用來把檔案系統那一側發生的變更（終端機裡安裝套件、產生檔案）帶回專案。
+ * 套不上去的操作（路徑不合法、要刪的本來就不在…）直接略過；全部都沒有效果時回傳原本的物件。
+ */
+export function applyFileSystemOperations(
+  entries: ProjectEntries,
+  operations: readonly FileSystemOperation[],
+): ProjectEntries {
+  return operations.reduce(applyOperation, entries);
 }

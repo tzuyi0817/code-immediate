@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { createApp, nextTick, shallowRef } from 'vue';
 import { useProjectStore } from '@/store';
 import { createFakeWebContainer } from '@/test-utils/mocks/web-container';
-import { SYNC_DELAY, useProjectSync } from '.';
+import { SYNC_DELAY, useProjectSync, WATCH_DELAY } from '.';
 
 function setup() {
   const pinia = createPinia();
@@ -19,7 +19,8 @@ function setup() {
     folders: [],
   });
 
-  const { fs } = createFakeWebContainer().container;
+  const fake = createFakeWebContainer();
+  const { fs } = fake.container;
   const fileSystem = shallowRef<typeof fs | null>(null);
   let composable: ReturnType<typeof useProjectSync> | undefined;
 
@@ -50,8 +51,28 @@ function setup() {
     await connect();
   }
 
-  return { store, app, fs, connect, attach, ...composable };
+  /** 模擬 WebContainer 內的行程把磁碟改成指定的內容，並等監看觸發的掃描跑完 */
+  async function changeDisk(files: Record<string, string | Uint8Array>, changedPath: string, emptyFolders?: string[]) {
+    fs.setContents(files, emptyFolders);
+    fake.emitFileChange(changedPath);
+    await vi.advanceTimersByTimeAsync(WATCH_DELAY);
+  }
+
+  /** 磁碟變動的事件到了，掃描開始前（還在等 debounce）使用者又編輯了一個檔案 */
+  async function editBeforeScan(files: Record<string, string>, changedPath: string, editPath: string, content: string) {
+    fs.setContents(files);
+    fake.emitFileChange(changedPath);
+    await vi.advanceTimersByTimeAsync(WATCH_DELAY / 2);
+    store.updateFileContent(editPath, content);
+    await nextTick();
+    await vi.advanceTimersByTimeAsync(WATCH_DELAY / 2);
+  }
+
+  return { store, app, fs, fake, fileSystem, connect, attach, changeDisk, editBeforeScan, ...composable };
 }
+
+/** 與 setup 放進 store 的專案相同的磁碟內容 */
+const DISK = { 'index.html': 'html', 'src/main.ts': 'main' };
 
 /** 讓 store 的變更觸發 watcher，再把 debounce 與後續的非同步寫入跑完 */
 async function settle() {
@@ -210,6 +231,192 @@ describe('useProjectSync', () => {
     await settle();
 
     expect(fs.writeFile).toHaveBeenCalledExactlyOnceWith('src/main.ts', 'edited');
+  });
+
+  describe('檔案系統 → 專案', () => {
+    it('接上檔案系統後開始監看整個專案', async () => {
+      const { fs, attach } = setup();
+
+      await attach();
+
+      expect(fs.watch).toHaveBeenCalledExactlyOnceWith('.', { recursive: true }, expect.any(Function));
+    });
+
+    it('終端機改了檔案內容（例如安裝套件改動 package.json）時，帶回專案且不再寫回去', async () => {
+      const { store, fs, attach, changeDisk } = setup();
+
+      await attach();
+      await changeDisk({ ...DISK, 'index.html': 'changed in terminal' }, 'index.html');
+      await settle();
+
+      expect(store.files).toContainEqual({ path: 'index.html', content: 'changed in terminal' });
+      expect(fs.writeFile).not.toHaveBeenCalled();
+    });
+
+    it('終端機產生的新檔案與空資料夾出現在專案裡', async () => {
+      const { store, fs, attach, changeDisk } = setup();
+
+      await attach();
+      await changeDisk({ ...DISK, 'pnpm-lock.yaml': 'lock', 'src/generated/api.ts': 'api' }, 'src/generated', [
+        'public',
+      ]);
+      await settle();
+
+      expect(store.files).toContainEqual({ path: 'pnpm-lock.yaml', content: 'lock' });
+      expect(store.files).toContainEqual({ path: 'src/generated/api.ts', content: 'api' });
+      expect(store.folders).toContain('public');
+      expect(fs.writeFile).not.toHaveBeenCalled();
+      expect(fs.mkdir).not.toHaveBeenCalled();
+    });
+
+    it('終端機刪掉的檔案從專案移除，且不會對檔案系統再刪一次', async () => {
+      const { store, fs, attach, changeDisk } = setup();
+
+      await attach();
+      await changeDisk({ 'index.html': 'html' }, 'src/main.ts', ['src']);
+      await settle();
+
+      expect(store.files).toEqual([{ path: 'index.html', content: 'html' }]);
+      expect(fs.rm).not.toHaveBeenCalled();
+    });
+
+    it('node_modules 裡的變動不觸發掃描', async () => {
+      const { fs, fake, attach } = setup();
+
+      await attach();
+      fake.emitFileChange('node_modules/vite/package.json');
+      fake.emitFileChange('node_modules');
+      await vi.advanceTimersByTimeAsync(WATCH_DELAY);
+
+      expect(fs.readdir).not.toHaveBeenCalled();
+    });
+
+    it('連續多個變動只掃描一次', async () => {
+      const { fs, fake, attach } = setup();
+
+      await attach();
+      fs.setContents(DISK);
+      fake.emitFileChange('package.json');
+      fake.emitFileChange('pnpm-lock.yaml');
+      fake.emitFileChange('src/main.ts');
+      await vi.advanceTimersByTimeAsync(WATCH_DELAY);
+
+      expect(fs.readdir.mock.calls.filter(([path]) => path === '.')).toHaveLength(1);
+    });
+
+    it('自己寫入造成的監看事件不改動專案（不形成迴圈）', async () => {
+      const { store, fs, attach, changeDisk } = setup();
+
+      await attach();
+      store.updateFileContent('src/main.ts', 'edited');
+      await settle();
+
+      const { entries } = store;
+
+      // 寫入完成後，磁碟上就是剛寫進去的內容
+      await changeDisk({ ...DISK, 'src/main.ts': 'edited' }, 'src/main.ts');
+      await settle();
+
+      expect(store.entries).toBe(entries);
+      expect(fs.writeFile).toHaveBeenCalledExactlyOnceWith('src/main.ts', 'edited');
+    });
+
+    it('掃描時使用者又打了字，不拿磁碟上的舊內容蓋掉還沒寫入的編輯', async () => {
+      const { store, fs, attach, editBeforeScan } = setup();
+
+      await attach();
+      store.updateFileContent('src/main.ts', 'first');
+      await settle();
+
+      // 上一次寫入的監看事件到了；掃描開始前使用者繼續打字，這次的內容還在等 debounce
+      await editBeforeScan({ ...DISK, 'src/main.ts': 'first' }, 'src/main.ts', 'src/main.ts', 'second');
+
+      expect(fs.readdir).toHaveBeenCalled();
+      expect(store.files).toContainEqual({ path: 'src/main.ts', content: 'second' });
+
+      await settle();
+
+      expect(fs.writeFile).toHaveBeenLastCalledWith('src/main.ts', 'second');
+    });
+
+    it('帶回終端機的變更時，保留使用者在其他檔案還沒寫入的編輯，之後照常寫入', async () => {
+      const { store, fs, attach, editBeforeScan } = setup();
+
+      await attach();
+      await editBeforeScan({ ...DISK, 'package.json': '{"dependencies":{}}' }, 'package.json', 'src/main.ts', 'typing');
+
+      expect(store.files).toContainEqual({ path: 'src/main.ts', content: 'typing' });
+
+      await settle();
+
+      expect(store.files).toContainEqual({ path: 'src/main.ts', content: 'typing' });
+      expect(store.files).toContainEqual({ path: 'package.json', content: '{"dependencies":{}}' });
+      expect(fs.writeFile).toHaveBeenCalledExactlyOnceWith('src/main.ts', 'typing');
+    });
+
+    it('專案收不進去的路徑（不合法的檔名）不會被當成刪除而從檔案系統移除', async () => {
+      const { store, fs, attach, changeDisk } = setup();
+
+      await attach();
+      await changeDisk({ ...DISK, 'bad:name?.js': 'x' }, 'bad:name?.js');
+      store.updateFileContent('src/main.ts', 'edited');
+      await settle();
+
+      expect(fs.rm).not.toHaveBeenCalled();
+      expect(fs.writeFile).toHaveBeenCalledExactlyOnceWith('src/main.ts', 'edited');
+    });
+
+    it('掃描失敗時不動專案，下一次變動再試', async () => {
+      const { store, fs, attach, changeDisk } = setup();
+
+      await attach();
+      fs.readdir.mockRejectedValueOnce(new Error('EIO'));
+      await changeDisk({ ...DISK, 'new.js': 'new' }, 'new.js');
+
+      expect(store.files).toHaveLength(2);
+
+      await changeDisk({ ...DISK, 'new.js': 'new' }, 'new.js');
+
+      expect(store.files).toContainEqual({ path: 'new.js', content: 'new' });
+    });
+
+    it('檔案系統收回（重新開機）時停止監看，還沒跑的掃描作廢', async () => {
+      const { fs, fake, fileSystem, attach } = setup();
+
+      await attach();
+      fake.emitFileChange('package.json');
+      fileSystem.value = null;
+      await nextTick();
+      await vi.advanceTimersByTimeAsync(WATCH_DELAY);
+
+      expect(fake.getWatcher()?.close).toHaveBeenCalledTimes(1);
+      expect(fs.readdir).not.toHaveBeenCalled();
+    });
+
+    it('無法監看時回報錯誤，專案 → 檔案系統的方向照常運作', async () => {
+      const { store, fs, error, attach } = setup();
+
+      fs.watch.mockImplementationOnce(() => {
+        throw new Error('watch is not supported');
+      });
+      await attach();
+
+      expect(error.value?.message).toBe('watch is not supported');
+
+      store.updateFileContent('src/main.ts', 'edited');
+      await settle();
+
+      expect(fs.writeFile).toHaveBeenCalledExactlyOnceWith('src/main.ts', 'edited');
+    });
+
+    it('卸載後停止監看', async () => {
+      const { app, fake, attach } = setup();
+
+      await attach();
+      app.unmount();
+
+      expect(fake.getWatcher()?.close).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('卸載後停止同步', async () => {
