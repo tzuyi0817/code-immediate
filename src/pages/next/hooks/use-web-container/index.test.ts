@@ -4,6 +4,7 @@ import {
   createFakeWebContainer,
   FAKE_LOCKFILE,
   FAKE_PREVIEW_URL,
+  RUNNING_PROCESS,
   type FakeProcessOptions,
 } from '@/test-utils/mocks/web-container';
 import { resetWebContainer } from './boot';
@@ -15,7 +16,7 @@ const files: FileSystemTree = { 'package.json': { file: { contents: '{}' } } };
 
 /** dev server 不會自己結束，預設讓它的 exit 永遠 pending */
 function setup(processes: Record<string, FakeProcessOptions> = {}, source: MaybeRefOrGetter<FileSystemTree> = files) {
-  const fake = createFakeWebContainer({ 'pnpm dev': { exit: new Promise<number>(() => {}) }, ...processes });
+  const fake = createFakeWebContainer({ 'pnpm dev': RUNNING_PROCESS, ...processes });
 
   vi.mocked(WebContainer.boot).mockResolvedValue(fake.container as unknown as WebContainer);
 
@@ -79,6 +80,33 @@ describe('useWebContainer', () => {
     expect(fileSystem.value).toBeNull();
   });
 
+  it('檔案寫入後提供可以啟動行程的 WebContainer 實例', async () => {
+    const { start, container, webContainer } = setup();
+
+    expect(webContainer.value).toBeNull();
+
+    await start();
+
+    expect(webContainer.value).toBe(container);
+  });
+
+  it('開機流程失敗或重新開機時收回 WebContainer 實例', async () => {
+    const failed = setup({ 'pnpm install': { exit: 1 } });
+
+    await failed.start();
+    expect(failed.webContainer.value).toBeNull();
+
+    const { start, restart, webContainer } = setup();
+
+    await start();
+
+    // 新的一輪還沒把檔案寫進去之前，舊實例已經關閉，不能再拿來啟動行程
+    const restarting = restart();
+
+    expect(webContainer.value).toBeNull();
+    await restarting;
+  });
+
   it('依序開機、寫入檔案、以 pnpm 安裝並啟動 dev server', async () => {
     const { start, container, status } = setup();
 
@@ -116,7 +144,7 @@ describe('useWebContainer', () => {
   it('收集安裝與 dev server 的輸出', async () => {
     const { start, output } = setup({
       'pnpm install': { chunks: ['Packages: +12\n', 'Done in 3s\n'] },
-      'pnpm dev': { chunks: ['VITE ready\n'], exit: new Promise<number>(() => {}) },
+      'pnpm dev': { ...RUNNING_PROCESS, chunks: ['VITE ready\n'] },
     });
 
     await start();

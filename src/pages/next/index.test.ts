@@ -6,14 +6,18 @@ import {
   createFakeWebContainer,
   FAKE_LOCKFILE,
   FAKE_PREVIEW_URL,
+  RUNNING_PROCESS,
   type FakeProcessOptions,
 } from '@/test-utils/mocks/web-container';
+import { FakeTerminal } from '@/test-utils/mocks/xterm';
 import { renderComponent } from '@/test-utils/render';
 import { loadProjectDraft, saveProjectDraft } from '@/utils/project-draft';
 import { resetWebContainer } from './hooks/use-web-container/boot';
 import NextPage from './index.vue';
 
 vi.mock('@webcontainer/api', () => ({ WebContainer: { boot: vi.fn() } }));
+vi.mock('@xterm/xterm', async () => ({ Terminal: (await import('@/test-utils/mocks/xterm')).FakeTerminal }));
+vi.mock('@xterm/addon-fit', async () => ({ FitAddon: (await import('@/test-utils/mocks/xterm')).FakeFitAddon }));
 // jsdom 沒有 IndexedDB，草稿的讀寫以 mock 取代；預設沒有草稿。離開頁面的備援用 localStorage，走真正的實作
 vi.mock('@/utils/project-draft', async importOriginal => ({
   ...(await importOriginal<typeof import('@/utils/project-draft')>()),
@@ -28,7 +32,7 @@ interface SetupOptions {
 }
 
 function setup({ isolated = true, processes }: SetupOptions = {}) {
-  const fake = createFakeWebContainer({ 'pnpm dev': { exit: new Promise<number>(() => {}) }, ...processes });
+  const fake = createFakeWebContainer({ 'pnpm dev': RUNNING_PROCESS, jsh: RUNNING_PROCESS, ...processes });
 
   vi.stubGlobal('crossOriginIsolated', isolated);
   vi.mocked(WebContainer.boot).mockResolvedValue(fake.container as unknown as WebContainer);
@@ -41,11 +45,28 @@ function getPreview() {
   return screen.getByRole('region', { name: 'Preview' });
 }
 
-/** 把分隔線水平拖曳指定的距離後放開；useDrag 以滑鼠位移佔視窗寬度的比例換算 */
-async function dragHandle(handle: HTMLElement, movementX: number) {
+/** 把分隔線拖曳指定的距離後放開；useDrag 以滑鼠位移佔視窗寬高的比例換算 */
+async function dragHandle(handle: HTMLElement, movement: { movementX?: number; movementY?: number }) {
   await fireEvent.mouseDown(handle);
-  await fireEvent.mouseMove(document, { movementX });
+  await fireEvent.mouseMove(document, movement);
   await fireEvent.mouseUp(document);
+}
+
+function getPanel() {
+  return screen.getByRole('region', { name: 'Panel' });
+}
+
+function getPanelHeight() {
+  return Number(getPanel().style.height.replace('vh', ''));
+}
+
+/** 把面板上緣的分隔線垂直拖曳指定的距離後放開；它排在兩條欄寬分隔線之後 */
+async function dragPanelHandle(movementY: number) {
+  const handle = screen.getAllByTitle('drag').at(-1);
+
+  if (!handle) throw new Error('找不到分隔線');
+
+  await dragHandle(handle, { movementY });
 }
 
 function getWidth(element: HTMLElement) {
@@ -56,6 +77,7 @@ describe('Next 頁面', () => {
   afterEach(() => {
     useProjectStore().setProject({ files: [], folders: [] });
     resetWebContainer();
+    FakeTerminal.reset();
     // 不用 unstubAllGlobals：它會連 vitest.setup 的 ResizeObserver 一起還原，Monaco 的自動排版需要它
     vi.stubGlobal('crossOriginIsolated', false);
     vi.clearAllMocks();
@@ -174,7 +196,7 @@ describe('Next 頁面', () => {
   });
 
   it('安裝期間顯示最新一段輸出', async () => {
-    setup({ processes: { 'pnpm install': { chunks: ['Packages: +12\n'], exit: new Promise<number>(() => {}) } } });
+    setup({ processes: { 'pnpm install': { ...RUNNING_PROCESS, chunks: ['Packages: +12\n'] } } });
 
     expect(await screen.findByText('Installing dependencies…')).toBeInTheDocument();
     expect(await screen.findByText('Packages: +12')).toBeInTheDocument();
@@ -260,7 +282,7 @@ describe('Next 頁面', () => {
 
       expect(await screen.findByRole('treeitem', { name: 'App.tsx' })).toBeInTheDocument();
       expect(screen.queryByRole('treeitem', { name: 'extra.js' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+      expect(within(screen.getByRole('tablist', { name: 'Open files' })).queryByRole('tab')).not.toBeInTheDocument();
       await waitFor(() => expect(WebContainer.boot).toHaveBeenCalledTimes(2));
     });
 
@@ -272,6 +294,68 @@ describe('Next 頁面', () => {
 
       expect(await screen.findByRole('treeitem', { name: 'App.vue' })).toBeInTheDocument();
       expect(WebContainer.boot).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('終端機面板', () => {
+    const VIEWPORT_HEIGHT = 1000;
+    /** 面板的預設高度（vh） */
+    const PANEL_HEIGHT = 30;
+    const originalInnerHeight = innerHeight;
+
+    afterEach(() => {
+      vi.stubGlobal('innerHeight', originalInnerHeight);
+    });
+
+    it('預覽下方有終端機面板，專案檔案寫入後啟動 shell 並顯示它的輸出', async () => {
+      const { webContainer } = setup({ processes: { jsh: { ...RUNNING_PROCESS, chunks: ['~/project ❯ '] } } });
+
+      expect(within(getPanel()).getByRole('tab', { name: 'Terminal' })).toHaveAttribute('aria-selected', 'true');
+
+      await waitFor(() => {
+        expect(webContainer.spawn).toHaveBeenCalledWith('jsh', [], { terminal: { cols: 80, rows: 24 } });
+      });
+      await waitFor(() => expect(FakeTerminal.latest.written).toEqual(['~/project ❯ ']));
+    });
+
+    it('在終端機輸入的內容送進 shell', async () => {
+      const { findProcess } = setup();
+
+      await waitFor(() => expect(findProcess('jsh')).toBeDefined());
+
+      FakeTerminal.latest.type('pnpm add dayjs\r');
+
+      await waitFor(() => expect(findProcess('jsh')?.written).toEqual(['pnpm add dayjs\r']));
+    });
+
+    it('瀏覽器不支援預覽時不顯示面板', () => {
+      setup({ isolated: false });
+
+      expect(screen.queryByRole('region', { name: 'Panel' })).not.toBeInTheDocument();
+    });
+
+    it('拖曳面板上緣的分隔線可調整高度：往上拖變高、往下拖變矮', async () => {
+      vi.stubGlobal('innerHeight', VIEWPORT_HEIGHT);
+      setup();
+
+      expect(getPanelHeight()).toBe(PANEL_HEIGHT);
+
+      await dragPanelHandle(-100);
+      expect(getPanelHeight()).toBeCloseTo(PANEL_HEIGHT + 10);
+
+      await dragPanelHandle(50);
+      expect(getPanelHeight()).toBeCloseTo(PANEL_HEIGHT + 5);
+    });
+
+    it('面板高度不會被拖到超出上下限', async () => {
+      vi.stubGlobal('innerHeight', VIEWPORT_HEIGHT);
+      setup();
+
+      await dragPanelHandle(250);
+      expect(getPanelHeight()).toBe(PANEL_HEIGHT);
+
+      await dragPanelHandle(-450);
+      expect(getPanelHeight()).toBe(PANEL_HEIGHT);
     });
   });
 
@@ -315,7 +399,7 @@ describe('Next 頁面', () => {
     it('拖曳檔案樹右側的分隔線，檔案樹變寬、編輯器等量變窄', async () => {
       const { tree, editor, treeHandle } = setupColumns();
 
-      await dragHandle(treeHandle, 50);
+      await dragHandle(treeHandle, { movementX: 50 });
 
       expect(getWidth(tree)).toBeCloseTo(TREE_WIDTH + 5);
       expect(getWidth(editor)).toBeCloseTo(EDITOR_WIDTH - 5);
@@ -324,7 +408,7 @@ describe('Next 頁面', () => {
     it('拖曳預覽左側的分隔線，只改變編輯器的寬度', async () => {
       const { tree, editor, previewHandle } = setupColumns();
 
-      await dragHandle(previewHandle, -100);
+      await dragHandle(previewHandle, { movementX: -100 });
 
       expect(getWidth(editor)).toBeCloseTo(EDITOR_WIDTH - 10);
       expect(getWidth(tree)).toBe(TREE_WIDTH);
@@ -333,10 +417,10 @@ describe('Next 頁面', () => {
     it('任何一欄都不會被拖到小於下限', async () => {
       const { tree, editor, treeHandle, previewHandle } = setupColumns();
 
-      await dragHandle(treeHandle, -90);
+      await dragHandle(treeHandle, { movementX: -90 });
       expect(getWidth(tree)).toBe(TREE_WIDTH);
 
-      await dragHandle(previewHandle, 320);
+      await dragHandle(previewHandle, { movementX: 320 });
 
       // 編輯器再寬下去，預覽就會小於下限
       expect(getWidth(editor)).toBe(EDITOR_WIDTH);
@@ -345,16 +429,16 @@ describe('Next 頁面', () => {
     it('檔案樹拖寬到 40vw 以上後，預覽左側的分隔線仍能左右拖曳', async () => {
       const { tree, editor, treeHandle, previewHandle } = setupColumns();
 
-      await dragHandle(treeHandle, 250);
+      await dragHandle(treeHandle, { movementX: 250 });
 
       expect(getWidth(tree)).toBeCloseTo(TREE_WIDTH + 25);
       expect(getWidth(editor)).toBeCloseTo(EDITOR_WIDTH - 25);
 
-      await dragHandle(previewHandle, 50);
+      await dragHandle(previewHandle, { movementX: 50 });
 
       expect(getWidth(editor)).toBeCloseTo(EDITOR_WIDTH - 20);
 
-      await dragHandle(previewHandle, -30);
+      await dragHandle(previewHandle, { movementX: -30 });
 
       expect(getWidth(editor)).toBeCloseTo(EDITOR_WIDTH - 23);
     });

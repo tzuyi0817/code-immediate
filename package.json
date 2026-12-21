@@ -30,6 +30,8 @@
     "@fortawesome/vue-fontawesome": "^3.3.3",
     "@tanstack/vue-query": "^5.108.7",
     "@webcontainer/api": "^1.6.4",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
     "axios": "^1.22.0",
     "file-saver": "^2.0.5",
     "idb-keyval": "^6.3.0",

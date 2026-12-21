@@ -1,4 +1,4 @@
-import { onUnmounted, ref, shallowRef, toValue, type MaybeRefOrGetter } from 'vue';
+import { computed, onUnmounted, ref, shallowRef, toValue, type MaybeRefOrGetter } from 'vue';
 import { toError } from '@/utils/to-error';
 import { bootWebContainer, resetWebContainer } from './boot';
 import type { FileSystemTree, WebContainer } from '@webcontainer/api';
@@ -28,10 +28,13 @@ export function useWebContainer({ files }: UseWebContainerOptions) {
   const output = ref<readonly string[]>([]);
   /** 安裝後讀回的 lockfile 內容；用來確認 pnpm 在 WebContainer 內能正常寫出並讀回 */
   const lockfile = ref<string | null>(null);
-  /** 專案檔案已寫入後可以存取的檔案系統；開機前、失敗後與重新開機期間為 null */
-  const fileSystem = shallowRef<WebContainer['fs'] | null>(null);
+  /** 專案檔案已寫入、可以啟動行程（例如終端機的 shell）的實例；開機前、失敗後與重新開機期間為 null */
+  const webContainer = shallowRef<WebContainer | null>(null);
   /** 每次 start 遞增；卸載或重新開始後，舊流程殘留的回呼據此判斷自己已過期 */
   let runId = 0;
+
+  /** 專案檔案已寫入後可以存取的檔案系統 */
+  const fileSystem = computed(() => webContainer.value?.fs ?? null);
 
   function appendOutput(chunk: string) {
     output.value = [...output.value, chunk].slice(-MAX_OUTPUT_CHUNKS);
@@ -40,7 +43,7 @@ export function useWebContainer({ files }: UseWebContainerOptions) {
   function fail(reason: unknown) {
     status.value = 'error';
     error.value = toError(reason);
-    fileSystem.value = null;
+    webContainer.value = null;
     resetWebContainer();
   }
 
@@ -74,7 +77,7 @@ export function useWebContainer({ files }: UseWebContainerOptions) {
     error.value = null;
     output.value = [];
     lockfile.value = null;
-    fileSystem.value = null;
+    webContainer.value = null;
 
     try {
       const container = guard(await bootWebContainer());
@@ -92,7 +95,7 @@ export function useWebContainer({ files }: UseWebContainerOptions) {
 
       status.value = 'mounting';
       guard(await container.mount(toValue(files)));
-      fileSystem.value = container.fs;
+      webContainer.value = container;
 
       status.value = 'installing';
       const install = guard(await run(container, isCurrent, ['install']));
@@ -135,5 +138,5 @@ export function useWebContainer({ files }: UseWebContainerOptions) {
     resetWebContainer();
   });
 
-  return { status, previewUrl, error, output, lockfile, fileSystem, start, restart };
+  return { status, previewUrl, error, output, lockfile, fileSystem, webContainer, start, restart };
 }

@@ -2,11 +2,13 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { Drag } from '@/components/common';
 import { useFlagStore, useProjectStore } from '@/store';
+import BottomPanel from './components/BottomPanel/index.vue';
 import EditorTabs from './components/EditorTabs/index.vue';
 import FileTree from './components/FileTree/index.vue';
 import GithubLoginPrototype from './components/GithubLoginPrototype/index.vue';
 import ProjectEditor from './components/ProjectEditor/index.vue';
 import TemplateMenu from './components/TemplateMenu/index.vue';
+import TerminalView from './components/TerminalView/index.vue';
 import { useProjectDraft } from './hooks/use-project-draft';
 import { useProjectSync } from './hooks/use-project-sync';
 import { LOCKFILE_PATH, useWebContainer, type WebContainerStatus } from './hooks/use-web-container';
@@ -35,6 +37,10 @@ const WIDTH_UNIT = 'vw';
 const MIN_COLUMN_WIDTH = 10;
 /** 檔案樹右側的分隔線：兩邊此消彼長，總寬不變，所以只需要擋下限 */
 const TREE_LIMIT = { min: MIN_COLUMN_WIDTH, max: 100 };
+const HEIGHT_UNIT = 'vh';
+/** 底部面板的高度範圍（vh）：下限留得住分頁列與幾行內容，上限留給編輯器與預覽 */
+const PANEL_LIMIT = { min: 10, max: 70 };
+const PANEL_TABS = [{ id: 'terminal', label: 'Terminal' }] as const;
 
 const isSupported = isWebContainerSupported();
 const projectStore = useProjectStore();
@@ -42,7 +48,10 @@ const flagStore = useFlagStore();
 /** 檔案樹與編輯器的寬度；預覽佔剩下的空間，所以不另外記 */
 const treeWidth = ref(`18${WIDTH_UNIT}`);
 const editorWidth = ref(`41${WIDTH_UNIT}`);
-const { status, previewUrl, error, output, lockfile, fileSystem, start, restart } = useWebContainer({
+/** 底部面板的高度；編輯器與預覽佔上方剩下的空間 */
+const panelHeight = ref(`30${HEIGHT_UNIT}`);
+const activePanelTab = ref<(typeof PANEL_TABS)[number]['id']>('terminal');
+const { status, previewUrl, error, output, lockfile, fileSystem, webContainer, start, restart } = useWebContainer({
   files: () => takeSnapshot(),
 });
 const { takeSnapshot, adoptFile } = useProjectSync({ fileSystem });
@@ -141,80 +150,106 @@ onMounted(async () => {
         :limit="TREE_LIMIT"
       />
 
-      <section
-        aria-label="Editor"
-        class="flex min-w-0 shrink-0 flex-col"
-        :style="{ width: editorWidth }"
-      >
-        <editor-tabs />
-        <project-editor class="min-h-0 flex-1" />
-      </section>
-
-      <drag
-        v-model:drag-a="editorWidth"
-        :drag-b="previewWidth"
-        class="shrink-0"
-        direction="x"
-        thin
-        :unit="WIDTH_UNIT"
-        :limit="TREE_LIMIT"
-      />
-
-      <section
-        aria-label="Preview"
-        class="flex min-w-0 flex-1 flex-col"
-      >
-        <div
-          v-if="!isSupported"
-          role="alert"
-          class="m-auto max-w-md p-6 text-center"
-        >
-          <p class="text-lg font-bold">This browser cannot run the preview.</p>
-          <p class="mt-2 text-sm text-gray-400">
-            The preview runs on WebContainer, which needs a cross-origin isolated page. Please open this page in a
-            recent version of Chrome or Edge.
-          </p>
-        </div>
-
-        <div
-          v-else-if="status === 'error'"
-          role="alert"
-          class="m-auto max-w-md p-6 text-center"
-        >
-          <p class="text-lg font-bold">{{ STATUS_LABELS.error }}</p>
-          <p class="mt-2 text-sm wrap-break-word text-gray-400">{{ error?.message }}</p>
-          <button
-            type="button"
-            class="mt-4 rounded bg-white px-4 py-1 text-black"
-            @click="start"
+      <div class="flex min-w-0 flex-1 flex-col">
+        <div class="flex min-h-0 flex-1">
+          <section
+            aria-label="Editor"
+            class="flex min-w-0 shrink-0 flex-col"
+            :style="{ width: editorWidth }"
           >
-            Retry
-          </button>
-        </div>
+            <editor-tabs />
+            <project-editor class="min-h-0 flex-1" />
+          </section>
 
-        <iframe
-          v-else-if="previewUrl"
-          :src="previewUrl"
-          title="Preview"
-          data-testid="preview-frame"
-          allow="cross-origin-isolated"
-          :class="['w-full flex-1 border-0 bg-white', { 'pointer-events-none': flagStore.isStartDrag }]"
-        ></iframe>
+          <drag
+            v-model:drag-a="editorWidth"
+            :drag-b="previewWidth"
+            class="shrink-0"
+            direction="x"
+            thin
+            :unit="WIDTH_UNIT"
+            :limit="TREE_LIMIT"
+          />
 
-        <div
-          v-else
-          role="status"
-          class="m-auto max-w-md p-6 text-center"
-        >
-          <p
-            class="text-lg font-bold"
-            data-testid="boot-status"
+          <section
+            aria-label="Preview"
+            class="flex min-w-0 flex-1 flex-col"
           >
-            {{ STATUS_LABELS[status] }}
-          </p>
-          <p class="mt-2 h-5 truncate font-mono text-sm text-gray-400">{{ latestOutput }}</p>
+            <div
+              v-if="!isSupported"
+              role="alert"
+              class="m-auto max-w-md p-6 text-center"
+            >
+              <p class="text-lg font-bold">This browser cannot run the preview.</p>
+              <p class="mt-2 text-sm text-gray-400">
+                The preview runs on WebContainer, which needs a cross-origin isolated page. Please open this page in a
+                recent version of Chrome or Edge.
+              </p>
+            </div>
+
+            <div
+              v-else-if="status === 'error'"
+              role="alert"
+              class="m-auto max-w-md p-6 text-center"
+            >
+              <p class="text-lg font-bold">{{ STATUS_LABELS.error }}</p>
+              <p class="mt-2 text-sm wrap-break-word text-gray-400">{{ error?.message }}</p>
+              <button
+                type="button"
+                class="mt-4 rounded bg-white px-4 py-1 text-black"
+                @click="start"
+              >
+                Retry
+              </button>
+            </div>
+
+            <iframe
+              v-else-if="previewUrl"
+              :src="previewUrl"
+              title="Preview"
+              data-testid="preview-frame"
+              allow="cross-origin-isolated"
+              :class="['w-full flex-1 border-0 bg-white', { 'pointer-events-none': flagStore.isStartDrag }]"
+            ></iframe>
+
+            <div
+              v-else
+              role="status"
+              class="m-auto max-w-md p-6 text-center"
+            >
+              <p
+                class="text-lg font-bold"
+                data-testid="boot-status"
+              >
+                {{ STATUS_LABELS[status] }}
+              </p>
+              <p class="mt-2 h-5 truncate font-mono text-sm text-gray-400">{{ latestOutput }}</p>
+            </div>
+          </section>
         </div>
-      </section>
+
+        <template v-if="isSupported">
+          <drag
+            v-model:drag-b="panelHeight"
+            class="shrink-0"
+            direction="y"
+            thin
+            :unit="HEIGHT_UNIT"
+            :limit="PANEL_LIMIT"
+          />
+
+          <bottom-panel
+            v-model:active="activePanelTab"
+            class="shrink-0"
+            :style="{ height: panelHeight }"
+            :tabs="PANEL_TABS"
+          >
+            <template #terminal>
+              <terminal-view :container="webContainer" />
+            </template>
+          </bottom-panel>
+        </template>
+      </div>
     </div>
   </main>
 </template>
