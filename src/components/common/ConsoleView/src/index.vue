@@ -3,7 +3,7 @@ import { nextTick, ref, useTemplateRef, watch } from 'vue';
 import type { ConsoleMessage } from './types';
 
 interface Props {
-  /** 要呈現的訊息，由舊到新；訊息從哪裡來由使用端決定 */
+  /** 要呈現的訊息，由舊到新；訊息從哪裡來由使用端決定。有變動時傳入新的陣列，既有的訊息沿用同一個物件 */
   messages: readonly ConsoleMessage[];
 }
 
@@ -21,6 +21,20 @@ const { messages } = defineProps<Props>();
 const emit = defineEmits<Emits>();
 const scrollerRef = useTemplateRef<HTMLDivElement>('scroller');
 const command = ref('');
+/**
+ * 每則訊息的 key：以物件本身認，而不是它在陣列裡的位置。
+ * 使用端汰換最舊的訊息時，留下的訊息沿用原本的元素，不必整份重新產生。
+ */
+const messageKeys = new WeakMap<ConsoleMessage, number>();
+let nextMessageKey = 0;
+
+function messageKey(message: ConsoleMessage) {
+  const key = messageKeys.get(message) ?? nextMessageKey++;
+
+  messageKeys.set(message, key);
+
+  return key;
+}
 
 function messageClasses(type: string) {
   return ['console-message', { [type]: STYLED_TYPES.has(type) }];
@@ -41,7 +55,7 @@ async function scrollToBottom() {
   scroller.scrollTop = scroller.scrollHeight;
 }
 
-watch(() => messages.length, scrollToBottom);
+watch(() => messages, scrollToBottom);
 
 defineExpose({ scrollToBottom });
 </script>
@@ -55,8 +69,8 @@ defineExpose({ scrollToBottom });
       class="min-h-0 flex-1 overflow-y-auto bg-black/90"
     >
       <template
-        v-for="(message, index) in messages"
-        :key="index"
+        v-for="message in messages"
+        :key="messageKey(message)"
       >
         <pre
           v-if="'html' in message"

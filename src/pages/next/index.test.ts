@@ -2,6 +2,7 @@ import userEvent from '@testing-library/user-event';
 import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import { WebContainer } from '@webcontainer/api';
 import { useProjectStore } from '@/store';
+import { createPreviewBridgeMessage } from '@/test-utils/mocks/preview-bridge';
 import {
   createFakeWebContainer,
   FAKE_LOCKFILE,
@@ -11,7 +12,7 @@ import {
 } from '@/test-utils/mocks/web-container';
 import { FakeTerminal } from '@/test-utils/mocks/xterm';
 import { renderComponent } from '@/test-utils/render';
-import { createPreviewBridgeTree, PREVIEW_COMMAND } from '@/utils/preview-bridge';
+import { createPreviewBridgeCommand, createPreviewBridgeTree, PREVIEW_COMMAND } from '@/utils/preview-bridge';
 import { loadProjectDraft, saveProjectDraft } from '@/utils/project-draft';
 import { resetWebContainer } from './hooks/use-web-container/boot';
 import NextPage from './index.vue';
@@ -88,6 +89,29 @@ async function dragPanelHandle(movementY: number) {
   if (!handle) throw new Error('找不到分隔線');
 
   await dragHandle(handle, { movementY });
+}
+
+/** dev server 就緒後取得預覽 iframe 的視窗；橋接訊息要來自它才算數 */
+async function getPreviewWindow(emit: Emit) {
+  await serverReady(emit);
+
+  const frame = await screen.findByTestId<HTMLIFrameElement>('preview-frame');
+
+  if (!frame.contentWindow) throw new Error('預覽的 iframe 沒有 contentWindow');
+
+  return frame.contentWindow;
+}
+
+/** 模擬預覽頁的橋接腳本傳回一則訊息 */
+function receiveFromPreview(source: MessageEventSource, type: string, message: string, origin = FAKE_PREVIEW_URL) {
+  dispatchEvent(new MessageEvent('message', { data: createPreviewBridgeMessage(type, message), origin, source }));
+}
+
+/** 切到 Console 分頁，回傳它的內容區 */
+async function openConsole(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(within(getPanel()).getByRole('tab', { name: 'Console' }));
+
+  return within(getPanel()).getByRole('tabpanel', { name: 'Console' });
 }
 
 function getWidth(element: HTMLElement) {
@@ -454,6 +478,78 @@ describe('Next 頁面', () => {
 
       await dragPanelHandle(-450);
       expect(getPanelHeight()).toBe(PANEL_HEIGHT);
+    });
+  });
+
+  describe('Console 面板', () => {
+    it('預覽頁的 console 與未捕捉錯誤出現在 Console 分頁', async () => {
+      const { emit, user } = setup();
+      const preview = await getPreviewWindow(emit);
+
+      receiveFromPreview(preview, 'log', 'hello from preview');
+      receiveFromPreview(preview, 'error', 'Uncaught Error: boom');
+
+      const panel = await openConsole(user);
+
+      expect(await within(panel).findByText('hello from preview')).toHaveClass('console-message', 'log');
+      expect(within(panel).getByText('Uncaught Error: boom')).toHaveClass('console-message', 'error');
+    });
+
+    it('不是預覽 iframe 送來的訊息不顯示', async () => {
+      const { emit, user } = setup();
+      const preview = await getPreviewWindow(emit);
+
+      receiveFromPreview(parent, 'log', 'from the host page');
+      receiveFromPreview(preview, 'log', 'from another origin', 'https://evil.test');
+      receiveFromPreview(preview, 'log', 'from preview');
+
+      const panel = await openConsole(user);
+
+      expect(await within(panel).findByText('from preview')).toBeInTheDocument();
+      expect(within(panel).queryByText('from the host page')).not.toBeInTheDocument();
+      expect(within(panel).queryByText('from another origin')).not.toBeInTheDocument();
+    });
+
+    it('輸入的指令送進預覽頁執行', async () => {
+      const { emit, user } = setup();
+      const preview = await getPreviewWindow(emit);
+      const postMessage = vi.spyOn(preview, 'postMessage').mockImplementation(() => {});
+      const panel = await openConsole(user);
+
+      await user.type(within(panel).getByRole('textbox', { name: 'Console command' }), 'document.title{enter}');
+
+      expect(postMessage).toHaveBeenCalledExactlyOnceWith(
+        createPreviewBridgeCommand('document.title'),
+        FAKE_PREVIEW_URL,
+      );
+    });
+
+    it('Clear 清空訊息', async () => {
+      const { emit, user } = setup();
+      const preview = await getPreviewWindow(emit);
+
+      receiveFromPreview(preview, 'log', 'hello from preview');
+
+      const panel = await openConsole(user);
+
+      await within(panel).findByText('hello from preview');
+      await user.click(within(panel).getByRole('button', { name: 'Clear' }));
+
+      expect(within(panel).queryByText('hello from preview')).not.toBeInTheDocument();
+    });
+
+    it('換成另一份樣板時清空訊息', async () => {
+      const { emit, user } = setup();
+      const preview = await getPreviewWindow(emit);
+
+      receiveFromPreview(preview, 'log', 'hello from preview');
+
+      const panel = await openConsole(user);
+
+      await within(panel).findByText('hello from preview');
+      await user.click(screen.getByRole('button', { name: 'Vue' }));
+
+      await waitFor(() => expect(within(panel).queryByText('hello from preview')).not.toBeInTheDocument());
     });
   });
 

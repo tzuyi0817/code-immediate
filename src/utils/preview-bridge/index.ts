@@ -1,3 +1,5 @@
+import DOMPurify from 'dompurify';
+import { isObject, isString } from '@/utils/check-type';
 import { toFileSystemTree } from '@/utils/file-system-tree';
 import { PLATFORM_DIRECTORY } from '@/utils/project-scan';
 import clientScript from './client.js?raw';
@@ -6,8 +8,10 @@ import type { FileSystemTree } from '@webcontainer/api';
 /** 橋接腳本接管的 console 層級；client.js 不能 import，裡面的 LEVELS 是另外寫的，由測試逐一對照 */
 export const PREVIEW_BRIDGE_LEVELS = ['log', 'info', 'warn', 'error', 'debug'] as const;
 
-/** 橋接訊息的種類：console 的層級；未捕捉的錯誤算 error */
-export type PreviewBridgeMessageType = (typeof PREVIEW_BRIDGE_LEVELS)[number];
+/** 橋接訊息的種類：console 的層級（未捕捉的錯誤算 error），以及 Console 面板輸入的指令原文（echo） */
+export const PREVIEW_BRIDGE_TYPES = [...PREVIEW_BRIDGE_LEVELS, 'echo'] as const;
+
+export type PreviewBridgeMessageType = (typeof PREVIEW_BRIDGE_TYPES)[number];
 
 /** 預覽頁以 postMessage 傳回主站的訊息 */
 export interface PreviewBridgeMessage {
@@ -15,10 +19,62 @@ export interface PreviewBridgeMessage {
   type: PreviewBridgeMessageType;
   /** console 的各個參數轉成文字後以空白相連 */
   message: string;
+  /** 同一份內容加上語法上色的 HTML，console 的輸出才有；由預覽頁產生，主站必須先消毒才能呈現 */
+  html?: string;
 }
 
 /** 橋接訊息的識別字串，用來和預覽頁自己的 postMessage 區分；與 client.js 裡的 SOURCE 一致 */
 export const PREVIEW_BRIDGE_SOURCE = 'code-immediate-preview';
+
+/** 主站送進預覽頁的訊息的識別字串；與 client.js 裡的 HOST_SOURCE 一致 */
+export const PREVIEW_BRIDGE_HOST_SOURCE = 'code-immediate-host';
+
+/** 上色用的 class；與 client.js 的 highlight 產生的一致，ConsoleView 的樣式也只認這些 */
+const HIGHLIGHT_CLASSES = new Set(['atom', 'number', 'string', 'key', 'def']);
+
+const purifier = DOMPurify(globalThis);
+
+// 只留下 span 與 class
+purifier.setConfig({ ALLOWED_TAGS: ['span'], ALLOWED_ATTR: ['class'] });
+
+// class 只留上色名單裡的：預覽頁不可信，不能讓它借用主站的樣式（例如 fixed inset-0）蓋住畫面
+purifier.addHook('uponSanitizeAttribute', (_, data) => {
+  if (data.attrName === 'class' && !HIGHLIGHT_CLASSES.has(data.attrValue)) {
+    data.keepAttr = false;
+  }
+});
+
+function isMessageType(value: unknown): value is PreviewBridgeMessageType {
+  const types: readonly unknown[] = PREVIEW_BRIDGE_TYPES;
+
+  return types.includes(value);
+}
+
+/**
+ * 驗證 postMessage 收到的資料是不是橋接訊息；不是就回傳 null。
+ * 只檢查格式，訊息是不是真的來自預覽 iframe 要由呼叫端以 event.source 與 event.origin 判斷。
+ */
+export function parsePreviewBridgeMessage(data: unknown): PreviewBridgeMessage | null {
+  if (!isObject(data)) return null;
+
+  const { source, type, message, html } = data;
+
+  if (source !== PREVIEW_BRIDGE_SOURCE || !isMessageType(type) || !isString(message)) return null;
+
+  if (html !== undefined && !isString(html)) return null;
+
+  return { source, type, message, html };
+}
+
+/** 消毒預覽頁傳來的上色 HTML：只留下 span 與名單內的 class，其餘標記與屬性一律移除 */
+export function sanitizeConsoleHtml(html: string) {
+  return purifier.sanitize(html);
+}
+
+/** 主站要預覽頁執行的指令；以 postMessage 送給預覽 iframe */
+export function createPreviewBridgeCommand(value: string) {
+  return { source: PREVIEW_BRIDGE_HOST_SOURCE, type: 'command', value } as const;
+}
 
 /**
  * 平台的 Vite 設定在 WebContainer 裡的位置：專案根目錄下平台專用的資料夾，掃描與監看都略過它（不顯示、不存檔）。

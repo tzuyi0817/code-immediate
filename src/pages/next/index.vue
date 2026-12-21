@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue';
-import { Drag } from '@/components/common';
+import { computed, defineAsyncComponent, onMounted, ref, useTemplateRef, watch } from 'vue';
+import { ConsoleView, Drag } from '@/components/common';
 import { useFlagStore, useProjectStore } from '@/store';
 import { createPreviewBridgeTree, PREVIEW_COMMAND, PREVIEW_PORT } from '@/utils/preview-bridge';
 import BottomPanel from './components/BottomPanel/index.vue';
@@ -9,6 +9,7 @@ import FileTree from './components/FileTree/index.vue';
 import GithubLoginPrototype from './components/GithubLoginPrototype/index.vue';
 import ProjectEditor from './components/ProjectEditor/index.vue';
 import TemplateMenu from './components/TemplateMenu/index.vue';
+import { usePreviewConsole } from './hooks/use-preview-console';
 import { useProjectDraft } from './hooks/use-project-draft';
 import { useProjectSync } from './hooks/use-project-sync';
 import { LOCKFILE_PATH, useWebContainer, type WebContainerStatus } from './hooks/use-web-container';
@@ -47,7 +48,10 @@ const TREE_LIMIT = { min: MIN_COLUMN_WIDTH, max: 100 };
 const HEIGHT_UNIT = 'vh';
 /** 底部面板的高度範圍（vh）：下限留得住分頁列與幾行內容，上限留給編輯器與預覽 */
 const PANEL_LIMIT = { min: 10, max: 70 };
-const PANEL_TABS = [{ id: 'terminal', label: 'Terminal' }] as const;
+const PANEL_TABS = [
+  { id: 'terminal', label: 'Terminal' },
+  { id: 'console', label: 'Console' },
+] as const;
 
 /** xterm 不小，而且只有支援 WebContainer 的瀏覽器用得到，所以另外載入，不擋頁面的第一個畫面 */
 const TerminalView = defineAsyncComponent(() => import('./components/TerminalView/index.vue'));
@@ -68,6 +72,13 @@ const { status, previewUrl, error, lockfile, fileSystem, webContainer, start, re
 });
 const { takeSnapshot, adoptFile } = useProjectSync({ fileSystem });
 const { status: draftStatus, restore: restoreDraft } = useProjectDraft();
+const previewFrameRef = useTemplateRef<HTMLIFrameElement>('previewFrame');
+const consoleViewRef = useTemplateRef('consoleView');
+const {
+  messages: consoleMessages,
+  sendCommand,
+  clear: clearConsole,
+} = usePreviewConsole({ frame: previewFrameRef, previewUrl });
 /** 草稿還原完、專案內容確定之後才能切換樣板，否則還原會把剛選的樣板蓋掉 */
 const isProjectReady = ref(false);
 
@@ -97,6 +108,7 @@ function closeInitLoading() {
 /** 以樣板取代整個專案；依賴跟著換了，所以重新開機安裝，而不是只同步檔案 */
 function replaceProject(template: ProjectTemplate) {
   projectStore.setProject(createTemplateEntries(template));
+  clearConsole();
 
   if (isSupported) restart();
 }
@@ -104,6 +116,13 @@ function replaceProject(template: ProjectTemplate) {
 watch(lockfile, content => {
   if (content !== null) {
     adoptFile(LOCKFILE_PATH, content);
+  }
+});
+
+// 分頁藏起來的期間捲不動，切回來時補捲到最新的訊息
+watch(activePanelTab, tab => {
+  if (tab === 'console') {
+    consoleViewRef.value?.scrollToBottom();
   }
 });
 
@@ -211,6 +230,7 @@ onMounted(async () => {
 
             <iframe
               v-else-if="previewUrl"
+              ref="previewFrame"
               :src="previewUrl"
               title="Preview"
               data-testid="preview-frame"
@@ -260,6 +280,27 @@ onMounted(async () => {
                 :container="webContainer"
                 :startup-command="STARTUP_COMMAND"
               />
+            </template>
+
+            <template #console>
+              <div class="flex h-full flex-col">
+                <div class="flex shrink-0 justify-end px-2 py-1">
+                  <button
+                    type="button"
+                    class="btn btn-base h-5"
+                    @click="clearConsole"
+                  >
+                    Clear
+                  </button>
+                </div>
+
+                <console-view
+                  ref="consoleView"
+                  class="flex-1"
+                  :messages="consoleMessages"
+                  @command="sendCommand"
+                />
+              </div>
             </template>
           </bottom-panel>
         </template>

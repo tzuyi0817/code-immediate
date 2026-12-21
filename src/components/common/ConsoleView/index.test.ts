@@ -80,4 +80,26 @@ describe('ConsoleView 元件', () => {
 
     await vi.waitFor(() => expect(scroller.scrollTop).toBe(480));
   });
+
+  it('訊息數量不變（滿額後汰舊換新）時一樣捲動到最底', async () => {
+    const second: ConsoleMessage = { type: 'log', html: 'second' };
+    const { rerender } = renderView([{ type: 'log', html: 'first' }, second]);
+    const scroller = screen.getByRole('log');
+
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 480 });
+    await rerender({ messages: [second, { type: 'log', html: 'third' }] });
+
+    await vi.waitFor(() => expect(scroller.scrollTop).toBe(480));
+  });
+
+  it('前面的訊息被移除時，留下的訊息沿用原本的元素，不重新產生', async () => {
+    const second: ConsoleMessage = { type: 'log', html: 'second' };
+    const { rerender } = renderView([{ type: 'log', html: 'first' }, second]);
+    const element = screen.getByText('second');
+
+    await rerender({ messages: [second, { type: 'log', html: 'third' }] });
+
+    expect(screen.getByText('second')).toBe(element);
+    expect(screen.queryByText('first')).not.toBeInTheDocument();
+  });
 });
