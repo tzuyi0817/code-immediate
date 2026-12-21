@@ -24,14 +24,18 @@ const STATUS_LABELS: Record<WebContainerStatus, string> = {
   idle: 'Waiting to start…',
   booting: 'Booting WebContainer…',
   mounting: 'Writing project files…',
-  installing: 'Installing dependencies…',
-  starting: 'Starting dev server…',
+  starting: 'Installing dependencies and starting dev server…',
   ready: 'Ready',
+  stopped: 'Dev server stopped',
   error: 'Failed to start',
 };
-const ESCAPE = String.fromCodePoint(27);
-/** 終端機控制序列（顏色、游標移動）；原型只顯示純文字進度，正式的終端機在第三期 */
-const ANSI_PATTERN = new RegExp(String.raw`${ESCAPE}\[[\d;?]*[a-z]`, 'gi');
+/** 狀態底下的補充說明：這兩個狀態的進度與下一步都在終端機裡 */
+const STATUS_HINTS: Partial<Record<WebContainerStatus, string>> = {
+  starting: 'Follow the progress in the terminal below.',
+  stopped: 'Start it again from the terminal below to bring the preview back.',
+};
+/** 每次開機後替使用者打進終端機的指令；跑在 shell 裡，可以用 Ctrl+C 中斷再自己重跑 */
+const STARTUP_COMMAND = 'pnpm install && pnpm dev';
 const WIDTH_UNIT = 'vw';
 /** 每一欄至少保留的寬度（vw） */
 const MIN_COLUMN_WIDTH = 10;
@@ -51,7 +55,7 @@ const editorWidth = ref(`41${WIDTH_UNIT}`);
 /** 底部面板的高度；編輯器與預覽佔上方剩下的空間 */
 const panelHeight = ref(`30${HEIGHT_UNIT}`);
 const activePanelTab = ref<(typeof PANEL_TABS)[number]['id']>('terminal');
-const { status, previewUrl, error, output, lockfile, fileSystem, webContainer, start, restart } = useWebContainer({
+const { status, previewUrl, error, lockfile, fileSystem, webContainer, start, restart } = useWebContainer({
   files: () => takeSnapshot(),
 });
 const { takeSnapshot, adoptFile } = useProjectSync({ fileSystem });
@@ -72,12 +76,6 @@ const previewWidth = computed(() => {
   }, 0);
 
   return `${100 - usedWidth}${WIDTH_UNIT}`;
-});
-
-const latestOutput = computed(() => {
-  const lines = output.value.map(chunk => chunk.replaceAll(ANSI_PATTERN, '').trim());
-
-  return lines.findLast(Boolean) ?? '';
 });
 
 function closeInitLoading() {
@@ -223,7 +221,12 @@ onMounted(async () => {
               >
                 {{ STATUS_LABELS[status] }}
               </p>
-              <p class="mt-2 h-5 truncate font-mono text-sm text-gray-400">{{ latestOutput }}</p>
+              <p
+                v-if="STATUS_HINTS[status]"
+                class="mt-2 text-sm text-gray-400"
+              >
+                {{ STATUS_HINTS[status] }}
+              </p>
             </div>
           </section>
         </div>
@@ -245,7 +248,10 @@ onMounted(async () => {
             :tabs="PANEL_TABS"
           >
             <template #terminal>
-              <terminal-view :container="webContainer" />
+              <terminal-view
+                :container="webContainer"
+                :startup-command="STARTUP_COMMAND"
+              />
             </template>
           </bottom-panel>
         </template>

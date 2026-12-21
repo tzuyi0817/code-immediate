@@ -16,13 +16,13 @@ function createContainer(shell: FakeProcessOptions = RUNNING_PROCESS) {
   return createFakeWebContainer({ jsh: shell });
 }
 
-function setup({ mounted = true } = {}) {
+function setup({ mounted = true, startupCommand = undefined as string | undefined } = {}) {
   const container = shallowRef<WebContainer | null>(null);
   let composable: ReturnType<typeof useTerminal> | undefined;
 
   const app = createApp({
     setup() {
-      composable = useTerminal({ container });
+      composable = useTerminal({ container, startupCommand });
 
       return () => null;
     },
@@ -140,6 +140,63 @@ describe('useTerminal', () => {
     connect(fake);
 
     await vi.waitFor(() => expect(terminal.written.join('')).toContain('spawn failed'));
+  });
+
+  describe('startupCommand', () => {
+    const COMMAND = 'pnpm install && pnpm dev';
+
+    it('shell 啟動後替使用者輸入指令並按下 Enter', async () => {
+      const { connect } = setup({ startupCommand: COMMAND });
+      const { processes } = connect();
+
+      await vi.waitFor(() => expect(processes[0]?.written).toEqual([`${COMMAND}\r`]));
+    });
+
+    it('終端機掛到畫面上、shell 真的啟動之後才輸入', async () => {
+      const { connect, mount } = setup({ mounted: false, startupCommand: COMMAND });
+      const { processes } = connect();
+
+      await Promise.resolve();
+      expect(processes).toHaveLength(0);
+
+      mount(document.createElement('div'));
+
+      await vi.waitFor(() => expect(processes[0]?.written).toEqual([`${COMMAND}\r`]));
+    });
+
+    it('使用者把 shell 關掉重開時不再執行', async () => {
+      const { connect } = setup({ startupCommand: COMMAND });
+      const fake = createContainer();
+
+      fake.container.spawn.mockResolvedValueOnce(createFakeProcess({ exit: 0 }));
+      connect(fake);
+
+      await vi.waitFor(() => expect(fake.container.spawn).toHaveBeenCalledTimes(2));
+      await Promise.resolve();
+
+      expect(fake.processes[0]?.written).toEqual([]);
+    });
+
+    it('WebContainer 重新開機後，在新的 shell 再執行一次', async () => {
+      const { connect } = setup({ startupCommand: COMMAND });
+      const first = connect();
+
+      await vi.waitFor(() => expect(first.processes[0]?.written).toEqual([`${COMMAND}\r`]));
+
+      const second = connect();
+
+      await vi.waitFor(() => expect(second.processes[0]?.written).toEqual([`${COMMAND}\r`]));
+    });
+
+    it('沒有指定時不輸入任何東西', async () => {
+      const { connect } = setup();
+      const { processes } = connect();
+
+      await vi.waitFor(() => expect(processes).toHaveLength(1));
+      await Promise.resolve();
+
+      expect(processes[0]?.written).toEqual([]);
+    });
   });
 
   it('元件卸載時結束 shell 並釋放終端機', async () => {

@@ -16,7 +16,7 @@ export class FakeTerminal {
     this.written = [];
   });
   dispose: Mock<() => void> = vi.fn();
-  loadAddon: Mock<(addon: unknown) => void> = vi.fn();
+  loadAddon: Mock<(addon: FakeFitAddon) => void> = vi.fn();
   private dataListeners: DataListener[] = [];
   private resizeListeners: ResizeListener[] = [];
 

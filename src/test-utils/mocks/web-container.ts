@@ -40,7 +40,7 @@ interface FakeWebContainer {
   };
   /** 依啟動順序排列的所有行程 */
   processes: FakeProcess[];
-  /** 以完整指令（例如 `pnpm install`、`jsh`）取得最近一次啟動的行程 */
+  /** 以完整指令（例如 `jsh`）取得最近一次啟動的行程 */
   findProcess: (commandLine: string) => FakeProcess | undefined;
   /** 觸發 WebContainer 事件（server-ready、error…） */
   emit: (event: string, ...args: unknown[]) => void;

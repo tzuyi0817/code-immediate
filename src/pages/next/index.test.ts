@@ -32,12 +32,30 @@ interface SetupOptions {
 }
 
 function setup({ isolated = true, processes }: SetupOptions = {}) {
-  const fake = createFakeWebContainer({ 'pnpm dev': RUNNING_PROCESS, jsh: RUNNING_PROCESS, ...processes });
+  const fake = createFakeWebContainer({ jsh: RUNNING_PROCESS, ...processes });
 
   vi.stubGlobal('crossOriginIsolated', isolated);
   vi.mocked(WebContainer.boot).mockResolvedValue(fake.container as unknown as WebContainer);
 
   return { ...fake, ...renderComponent(NextPage), webContainer: fake.container, user: userEvent.setup() };
+}
+
+const STARTING = 'Installing dependencies and starting dev server…';
+const STARTUP_INPUT = 'pnpm install && pnpm dev\r';
+
+type Emit = (event: string, ...args: unknown[]) => void;
+
+/** 等開機走到啟動 dev server，再模擬它就緒 */
+async function serverReady(emit: Emit) {
+  await screen.findByText(STARTING);
+  emit('server-ready', 5173, FAKE_PREVIEW_URL);
+}
+
+/** dev server 就緒後，lockfile 才讀回來成為專案的檔案 */
+async function finishStartup(emit: Emit) {
+  await serverReady(emit);
+
+  return screen.findByRole('treeitem', { name: 'pnpm-lock.yaml' });
 }
 
 /** Monaco 自己也會放 role="alert" 的播報元素，預覽區的訊息要限定在這個區域內找 */
@@ -86,14 +104,14 @@ describe('Next 頁面', () => {
   it('進入頁面後自動開機，dev server 啟動前顯示目前進度', async () => {
     setup();
 
-    expect(await screen.findByText('Starting dev server…')).toBeInTheDocument();
+    expect(await screen.findByText(STARTING)).toBeInTheDocument();
     expect(screen.queryByTitle('Preview')).not.toBeInTheDocument();
   });
 
   it('專案為空時載入預設的 ES6 樣板，並把它寫入 WebContainer', async () => {
     const { webContainer } = setup();
 
-    await screen.findByText('Starting dev server…');
+    await screen.findByText(STARTING);
 
     expect(useProjectStore().files.map(file => file.path)).toContain('src/counter.js');
     expect(webContainer.mount).toHaveBeenCalledExactlyOnceWith(
@@ -116,7 +134,7 @@ describe('Next 頁面', () => {
 
     const { webContainer } = setup();
 
-    await screen.findByText('Starting dev server…');
+    await screen.findByText(STARTING);
 
     expect(webContainer.mount).toHaveBeenCalledExactlyOnceWith({
       'package.json': { file: { contents: '{}' } },
@@ -141,7 +159,7 @@ describe('Next 頁面', () => {
     expect(await screen.findByRole('tab', { name: 'draft.js', selected: true })).toBeInTheDocument();
     expect(screen.queryByRole('treeitem', { name: 'counter.js' })).not.toBeInTheDocument();
 
-    await screen.findByText('Starting dev server…');
+    await screen.findByText(STARTING);
 
     expect(webContainer.mount).toHaveBeenCalledExactlyOnceWith({
       'package.json': { file: { contents: '{}' } },
@@ -168,10 +186,10 @@ describe('Next 頁面', () => {
     expect(within(files).getByRole('button', { name: 'New folder' })).toBeEnabled();
   });
 
-  it('安裝完成後 lockfile 成為專案的檔案並存進草稿，但不寫回 WebContainer', async () => {
-    const { webContainer } = setup();
+  it('dev server 就緒後 lockfile 成為專案的檔案並存進草稿，但不寫回 WebContainer', async () => {
+    const { webContainer, emit } = setup();
 
-    expect(await screen.findByRole('treeitem', { name: 'pnpm-lock.yaml' })).toBeInTheDocument();
+    expect(await finishStartup(emit)).toBeInTheDocument();
 
     await waitFor(() => {
       expect(saveProjectDraft).toHaveBeenLastCalledWith(
@@ -187,7 +205,7 @@ describe('Next 頁面', () => {
   it('開機後在檔案樹新增的檔案會寫入 WebContainer', async () => {
     const { webContainer, user } = setup();
 
-    await screen.findByText('Starting dev server…');
+    await screen.findByText(STARTING);
     await user.click(screen.getByRole('button', { name: 'New file in src' }));
     await user.type(await screen.findByRole('textbox', { name: 'New file name' }), 'components/Foo.vue{Enter}');
 
@@ -195,18 +213,35 @@ describe('Next 頁面', () => {
     await waitFor(() => expect(webContainer.fs.writeFile).toHaveBeenCalledWith('src/components/Foo.vue', ''));
   });
 
-  it('安裝期間顯示最新一段輸出', async () => {
-    setup({ processes: { 'pnpm install': { ...RUNNING_PROCESS, chunks: ['Packages: +12\n'] } } });
+  it('專案檔案寫入後，把安裝並啟動 dev server 的指令打進終端機的 shell，不另外啟動行程', async () => {
+    const { webContainer, findProcess } = setup();
 
-    expect(await screen.findByText('Installing dependencies…')).toBeInTheDocument();
-    expect(await screen.findByText('Packages: +12')).toBeInTheDocument();
+    await waitFor(() => expect(findProcess('jsh')?.written).toEqual([STARTUP_INPUT]));
+
+    expect(webContainer.spawn).toHaveBeenCalledExactlyOnceWith('jsh', [], expect.anything());
+    expect(within(getPreview()).getByRole('status')).toHaveTextContent('Follow the progress in the terminal below.');
+  });
+
+  it('dev server 被停掉時收起預覽並提示從終端機重新啟動；重新啟動後預覽回來', async () => {
+    const { emit } = setup();
+
+    await serverReady(emit);
+    await screen.findByTitle('Preview');
+
+    emit('port', 5173, 'close', FAKE_PREVIEW_URL);
+
+    expect(await within(getPreview()).findByRole('status')).toHaveTextContent('Dev server stopped');
+    expect(screen.queryByTitle('Preview')).not.toBeInTheDocument();
+
+    emit('server-ready', 5173, FAKE_PREVIEW_URL);
+
+    expect(await screen.findByTitle('Preview')).toHaveAttribute('src', FAKE_PREVIEW_URL);
   });
 
   it('dev server 就緒後，以 iframe 顯示預覽網址', async () => {
     const { emit } = setup();
 
-    await screen.findByText('Starting dev server…');
-    emit('server-ready', 5173, FAKE_PREVIEW_URL);
+    await serverReady(emit);
 
     expect(await screen.findByTitle('Preview')).toHaveAttribute('src', FAKE_PREVIEW_URL);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
@@ -221,9 +256,12 @@ describe('Next 頁面', () => {
   });
 
   it('失敗時顯示錯誤訊息，按下 Retry 後重新開機', async () => {
-    const { user } = setup({ processes: { 'pnpm install': { exit: 1 } } });
+    const { user, emit } = setup();
 
-    expect(await within(getPreview()).findByRole('alert')).toHaveTextContent('pnpm install');
+    await screen.findByText(STARTING);
+    emit('error', { message: 'worker crashed' });
+
+    expect(await within(getPreview()).findByRole('alert')).toHaveTextContent('worker crashed');
 
     await user.click(screen.getByRole('button', { name: 'Retry' }));
 
@@ -232,9 +270,9 @@ describe('Next 頁面', () => {
 
   describe('切換樣板', () => {
     it('專案原樣未動時，選擇樣板直接取代整個專案並重新開機', async () => {
-      const { webContainer, user } = setup();
+      const { webContainer, user, emit } = setup();
 
-      await screen.findByRole('treeitem', { name: 'pnpm-lock.yaml' });
+      await finishStartup(emit);
       expect(screen.getByRole('button', { name: 'ES6', pressed: true })).toBeInTheDocument();
 
       await user.click(screen.getByRole('button', { name: 'Vue' }));
@@ -256,9 +294,9 @@ describe('Next 頁面', () => {
     });
 
     it('有未存檔的變更時先以彈窗確認；取消則專案與 WebContainer 都不動', async () => {
-      const { webContainer, user } = setup();
+      const { webContainer, user, emit } = setup();
 
-      await screen.findByRole('treeitem', { name: 'pnpm-lock.yaml' });
+      await finishStartup(emit);
       useProjectStore().createFile('src/extra.js', 'changed');
 
       await user.click(screen.getByRole('button', { name: 'React' }));
@@ -270,10 +308,10 @@ describe('Next 頁面', () => {
     });
 
     it('確認後取代整個專案、關閉所有分頁並重新開機', async () => {
-      const { user } = setup();
+      const { user, emit } = setup();
       const store = useProjectStore();
 
-      await screen.findByRole('treeitem', { name: 'pnpm-lock.yaml' });
+      await finishStartup(emit);
       store.createFile('src/extra.js', 'changed');
       store.setActivePath('src/extra.js');
 
@@ -325,7 +363,7 @@ describe('Next 頁面', () => {
 
       FakeTerminal.latest.type('pnpm add dayjs\r');
 
-      await waitFor(() => expect(findProcess('jsh')?.written).toEqual(['pnpm add dayjs\r']));
+      await waitFor(() => expect(findProcess('jsh')?.written).toEqual([STARTUP_INPUT, 'pnpm add dayjs\r']));
     });
 
     it('瀏覽器不支援預覽時不顯示面板', () => {
@@ -446,8 +484,7 @@ describe('Next 頁面', () => {
     it('拖曳期間預覽的 iframe 不攔截滑鼠事件，放開後恢復', async () => {
       const { emit, treeHandle } = setupColumns();
 
-      await screen.findByText('Starting dev server…');
-      emit('server-ready', 5173, FAKE_PREVIEW_URL);
+      await serverReady(emit);
 
       const frame = await screen.findByTitle('Preview');
 
