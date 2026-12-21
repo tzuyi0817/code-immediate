@@ -11,6 +11,7 @@ import {
 } from '@/test-utils/mocks/web-container';
 import { FakeTerminal } from '@/test-utils/mocks/xterm';
 import { renderComponent } from '@/test-utils/render';
+import { createPreviewBridgeTree, PREVIEW_COMMAND } from '@/utils/preview-bridge';
 import { loadProjectDraft, saveProjectDraft } from '@/utils/project-draft';
 import { resetWebContainer } from './hooks/use-web-container/boot';
 import NextPage from './index.vue';
@@ -41,7 +42,9 @@ function setup({ isolated = true, processes }: SetupOptions = {}) {
 }
 
 const STARTING = 'Installing dependencies and starting dev server…';
-const STARTUP_INPUT = 'pnpm install && pnpm dev\r';
+const STARTUP_INPUT = `pnpm install && ${PREVIEW_COMMAND}\r`;
+/** 平台跟著專案一起掛載的隱藏檔案 */
+const PLATFORM_FILES = createPreviewBridgeTree(location.origin);
 
 type Emit = (event: string, ...args: unknown[]) => void;
 
@@ -139,6 +142,7 @@ describe('Next 頁面', () => {
     expect(webContainer.mount).toHaveBeenCalledExactlyOnceWith({
       'package.json': { file: { contents: '{}' } },
       src: { directory: {} },
+      ...PLATFORM_FILES,
     });
   });
 
@@ -164,6 +168,7 @@ describe('Next 頁面', () => {
     expect(webContainer.mount).toHaveBeenCalledExactlyOnceWith({
       'package.json': { file: { contents: '{}' } },
       'draft.js': { file: { contents: 'draft' } },
+      ...PLATFORM_FILES,
     });
   });
 
@@ -211,6 +216,25 @@ describe('Next 頁面', () => {
 
     await waitFor(() => expect(webContainer.fs.mkdir).toHaveBeenCalledWith('src/components', { recursive: true }));
     await waitFor(() => expect(webContainer.fs.writeFile).toHaveBeenCalledWith('src/components/Foo.vue', ''));
+  });
+
+  it('連同專案一起寫入平台的隱藏 Vite 設定，但它不是專案的檔案', async () => {
+    const { webContainer } = setup();
+
+    await screen.findByText(STARTING);
+
+    expect(webContainer.mount).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(PLATFORM_FILES));
+    expect(useProjectStore().files.some(file => file.path.startsWith('.code-immediate'))).toBe(false);
+    expect(screen.queryByRole('treeitem', { name: '.code-immediate' })).not.toBeInTheDocument();
+  });
+
+  it('預覽由平台指令啟動：使用者在終端機另外開的 server 不會換掉預覽', async () => {
+    const { emit } = setup();
+
+    await serverReady(emit);
+    emit('server-ready', 5174, 'https://abc--5174--local.webcontainer.io');
+
+    expect(screen.getByTitle('Preview')).toHaveAttribute('src', FAKE_PREVIEW_URL);
   });
 
   it('專案檔案寫入後，把安裝並啟動 dev server 的指令打進終端機的 shell，不另外啟動行程', async () => {

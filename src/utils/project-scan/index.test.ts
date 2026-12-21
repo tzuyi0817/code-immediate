@@ -2,12 +2,15 @@ import { createFakeDisk } from '@/test-utils/mocks/web-container';
 import { isIgnoredPath, scanProjectEntries } from '.';
 
 describe('isIgnoredPath', () => {
-  it.each(['node_modules', 'node_modules/vite/package.json', 'packages/app/node_modules/a.js', '.git/HEAD'])(
-    '%s 不屬於專案內容',
-    path => {
-      expect(isIgnoredPath(path)).toBe(true);
-    },
-  );
+  it.each([
+    'node_modules',
+    'node_modules/vite/package.json',
+    'packages/app/node_modules/a.js',
+    '.git/HEAD',
+    '.code-immediate/vite.config.mjs',
+  ])('%s 不屬於專案內容', path => {
+    expect(isIgnoredPath(path)).toBe(true);
+  });
 
   it.each(['package.json', 'src/main.ts', 'src/node_modules.ts', '.gitignore'])('%s 屬於專案內容', path => {
     expect(isIgnoredPath(path)).toBe(false);

@@ -1,6 +1,6 @@
-import { createApp } from 'vue';
 import { stubResizeObserver } from '@/test-utils/mocks/resize-observer';
 import { FakeTerminal } from '@/test-utils/mocks/xterm';
+import { mountComposable } from '@/test-utils/mount-composable';
 import { useXterm } from '.';
 
 vi.mock('@xterm/xterm', async () => ({ Terminal: (await import('@/test-utils/mocks/xterm')).FakeTerminal }));
@@ -20,24 +20,11 @@ function createElement(size: { width: number; height: number }) {
 
 function setup() {
   const { resize } = stubResizeObserver();
-  let composable: ReturnType<typeof useXterm> | undefined;
-
-  const app = createApp({
-    setup() {
-      composable = useXterm();
-
-      return () => null;
-    },
-  });
-
-  app.mount(document.createElement('div'));
-
-  if (!composable) throw new Error('useXterm 尚未初始化');
-
+  const { result, app } = mountComposable(useXterm);
   const fake = FakeTerminal.latest;
   const [[fitAddon]] = fake.loadAddon.mock.calls;
 
-  return { ...composable, app, fake, fitAddon, resize };
+  return { ...result, app, fake, fitAddon, resize };
 }
 
 describe('useXterm', () => {

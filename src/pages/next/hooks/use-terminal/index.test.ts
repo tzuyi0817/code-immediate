@@ -1,4 +1,4 @@
-import { createApp, shallowRef } from 'vue';
+import { shallowRef } from 'vue';
 import {
   createFakeProcess,
   createFakeWebContainer,
@@ -6,6 +6,7 @@ import {
   type FakeProcessOptions,
 } from '@/test-utils/mocks/web-container';
 import { FakeTerminal } from '@/test-utils/mocks/xterm';
+import { mountComposable } from '@/test-utils/mount-composable';
 import { useTerminal } from '.';
 import type { WebContainer } from '@webcontainer/api';
 
@@ -18,20 +19,9 @@ function createContainer(shell: FakeProcessOptions = RUNNING_PROCESS) {
 
 function setup({ mounted = true, startupCommand = undefined as string | undefined } = {}) {
   const container = shallowRef<WebContainer | null>(null);
-  let composable: ReturnType<typeof useTerminal> | undefined;
+  const { result, app } = mountComposable(() => useTerminal({ container, startupCommand }));
 
-  const app = createApp({
-    setup() {
-      composable = useTerminal({ container, startupCommand });
-
-      return () => null;
-    },
-  });
-
-  app.mount(document.createElement('div'));
-
-  if (!composable) throw new Error('useTerminal 尚未初始化');
-  if (mounted) composable.mount(document.createElement('div'));
+  if (mounted) result.mount(document.createElement('div'));
 
   function connect(fake = createContainer()) {
     container.value = fake.container as unknown as WebContainer;
@@ -39,7 +29,7 @@ function setup({ mounted = true, startupCommand = undefined as string | undefine
     return fake;
   }
 
-  return { ...composable, app, container, connect, terminal: FakeTerminal.latest };
+  return { ...result, app, container, connect, terminal: FakeTerminal.latest };
 }
 
 describe('useTerminal', () => {

@@ -1,7 +1,8 @@
 import { createPinia, setActivePinia } from 'pinia';
-import { createApp, nextTick, shallowRef } from 'vue';
+import { nextTick, shallowRef } from 'vue';
 import { useProjectStore } from '@/store';
 import { createFakeWebContainer } from '@/test-utils/mocks/web-container';
+import { mountComposable } from '@/test-utils/mount-composable';
 import { SYNC_DELAY, useProjectSync, WATCH_DELAY } from '.';
 
 function setup() {
@@ -22,20 +23,7 @@ function setup() {
   const fake = createFakeWebContainer();
   const { fs } = fake.container;
   const fileSystem = shallowRef<typeof fs | null>(null);
-  let composable: ReturnType<typeof useProjectSync> | undefined;
-
-  const app = createApp({
-    setup() {
-      composable = useProjectSync({ fileSystem });
-
-      return () => null;
-    },
-  });
-
-  app.use(pinia).mount(document.createElement('div'));
-
-  if (!composable) throw new Error('useProjectSync 尚未初始化');
-
+  const { result: composable, app } = mountComposable(() => useProjectSync({ fileSystem }), [pinia]);
   const { takeSnapshot } = composable;
 
   /** 接上檔案系統，並等接上時的那一輪補齊結束 */

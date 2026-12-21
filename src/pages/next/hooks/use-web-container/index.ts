@@ -8,6 +8,11 @@ export type WebContainerStatus = 'idle' | 'booting' | 'mounting' | 'starting' | 
 interface UseWebContainerOptions {
   /** 開機後要寫入工作目錄的專案檔案；每次 start 時才取值，重新開機會拿到當下的內容 */
   files: MaybeRefOrGetter<FileSystemTree>;
+  /**
+   * 平台啟動的 dev server 固定使用的 port。只有這個 port 上的 server 會成為預覽，
+   * 使用者在終端機自己開的其他 server 開關都與預覽無關。
+   */
+  previewPort: number;
 }
 
 export const LOCKFILE_PATH = 'pnpm-lock.yaml';
@@ -23,7 +28,7 @@ export const LOCKFILE_PATH = 'pnpm-lock.yaml';
  * 預覽網址是 `*.webcontainer.io` 之類的獨立來源，與主站不同源：
  * 父頁面無法直接存取 iframe 的 `contentWindow`，之後的 Console 橋接只能走 `postMessage`。
  */
-export function useWebContainer({ files }: UseWebContainerOptions) {
+export function useWebContainer({ files, previewPort }: UseWebContainerOptions) {
   const status = ref<WebContainerStatus>('idle');
   const previewUrl = ref<string | null>(null);
   const error = ref<Error | null>(null);
@@ -56,9 +61,6 @@ export function useWebContainer({ files }: UseWebContainerOptions) {
 
       return value;
     };
-    /** 預覽用的是哪個 port；其他 port（使用者自己開的 server）開關都與預覽無關 */
-    let previewPort: number | null = null;
-
     status.value = 'booting';
     previewUrl.value = null;
     error.value = null;
@@ -69,9 +71,8 @@ export function useWebContainer({ files }: UseWebContainerOptions) {
       const container = guard(await bootWebContainer());
 
       container.on('server-ready', (port, url) => {
-        if (!isCurrent()) return;
+        if (!isCurrent() || port !== previewPort) return;
 
-        previewPort = port;
         previewUrl.value = url;
         status.value = 'ready';
 
@@ -86,9 +87,9 @@ export function useWebContainer({ files }: UseWebContainerOptions) {
 
       // dev server 被停掉（例如在終端機按 Ctrl+C）；重新啟動時會再收到 server-ready
       container.on('port', (port, type) => {
-        if (!isCurrent() || type !== 'close' || port !== previewPort) return;
+        // 預覽還沒就緒（或已經停了）時的關閉不代表 dev server 被停掉
+        if (!isCurrent() || type !== 'close' || port !== previewPort || status.value !== 'ready') return;
 
-        previewPort = null;
         previewUrl.value = null;
         status.value = 'stopped';
       });

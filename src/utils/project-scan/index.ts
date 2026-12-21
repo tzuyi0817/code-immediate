@@ -12,8 +12,10 @@ export interface ScannableFileSystem {
   readFile: (path: string) => Promise<Uint8Array | string>;
 }
 
-/** 不屬於專案內容的資料夾：安裝產物與版本控制資料，量大又不該進編輯器與暫存 */
-const IGNORED_DIRECTORIES = new Set(['node_modules', '.git']);
+/** 平台自己放檔案的資料夾（例如包住使用者設定的 Vite 設定）；在檔案系統裡，但不是專案內容 */
+export const PLATFORM_DIRECTORY = '.code-immediate';
+/** 不屬於專案內容的資料夾：安裝產物、版本控制資料與平台的檔案，不該進編輯器與暫存 */
+const IGNORED_DIRECTORIES = new Set(['node_modules', '.git', PLATFORM_DIRECTORY]);
 /** 專案根目錄在檔案系統裡的路徑；掃描與監看都從這裡開始 */
 export const PROJECT_ROOT = '.';
 

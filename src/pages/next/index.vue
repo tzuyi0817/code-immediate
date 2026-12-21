@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue';
 import { Drag } from '@/components/common';
 import { useFlagStore, useProjectStore } from '@/store';
+import { createPreviewBridgeTree, PREVIEW_COMMAND, PREVIEW_PORT } from '@/utils/preview-bridge';
 import BottomPanel from './components/BottomPanel/index.vue';
 import EditorTabs from './components/EditorTabs/index.vue';
 import FileTree from './components/FileTree/index.vue';
 import GithubLoginPrototype from './components/GithubLoginPrototype/index.vue';
 import ProjectEditor from './components/ProjectEditor/index.vue';
 import TemplateMenu from './components/TemplateMenu/index.vue';
-import TerminalView from './components/TerminalView/index.vue';
 import { useProjectDraft } from './hooks/use-project-draft';
 import { useProjectSync } from './hooks/use-project-sync';
 import { LOCKFILE_PATH, useWebContainer, type WebContainerStatus } from './hooks/use-web-container';
@@ -34,8 +34,11 @@ const STATUS_HINTS: Partial<Record<WebContainerStatus, string>> = {
   starting: 'Follow the progress in the terminal below.',
   stopped: 'Start it again from the terminal below to bring the preview back.',
 };
-/** 每次開機後替使用者打進終端機的指令；跑在 shell 裡，可以用 Ctrl+C 中斷再自己重跑 */
-const STARTUP_COMMAND = 'pnpm install && pnpm dev';
+/**
+ * 每次開機後替使用者打進終端機的指令；跑在 shell 裡，可以用 Ctrl+C 中斷再自己重跑。
+ * 預覽用平台自己的指令啟動，不經過 `scripts.dev`：使用者改了 scripts 也不影響預覽。
+ */
+const STARTUP_COMMAND = `pnpm install && ${PREVIEW_COMMAND}`;
 const WIDTH_UNIT = 'vw';
 /** 每一欄至少保留的寬度（vw） */
 const MIN_COLUMN_WIDTH = 10;
@@ -45,6 +48,9 @@ const HEIGHT_UNIT = 'vh';
 /** 底部面板的高度範圍（vh）：下限留得住分頁列與幾行內容，上限留給編輯器與預覽 */
 const PANEL_LIMIT = { min: 10, max: 70 };
 const PANEL_TABS = [{ id: 'terminal', label: 'Terminal' }] as const;
+
+/** xterm 不小，而且只有支援 WebContainer 的瀏覽器用得到，所以另外載入，不擋頁面的第一個畫面 */
+const TerminalView = defineAsyncComponent(() => import('./components/TerminalView/index.vue'));
 
 const isSupported = isWebContainerSupported();
 const projectStore = useProjectStore();
@@ -56,7 +62,9 @@ const editorWidth = ref(`41${WIDTH_UNIT}`);
 const panelHeight = ref(`30${HEIGHT_UNIT}`);
 const activePanelTab = ref<(typeof PANEL_TABS)[number]['id']>('terminal');
 const { status, previewUrl, error, lockfile, fileSystem, webContainer, start, restart } = useWebContainer({
-  files: () => takeSnapshot(),
+  // 平台的隱藏 Vite 設定跟著專案一起掛載；它不在專案內容裡，所以不會出現在檔案樹與草稿
+  files: () => ({ ...takeSnapshot(), ...createPreviewBridgeTree(location.origin) }),
+  previewPort: PREVIEW_PORT,
 });
 const { takeSnapshot, adoptFile } = useProjectSync({ fileSystem });
 const { status: draftStatus, restore: restoreDraft } = useProjectDraft();

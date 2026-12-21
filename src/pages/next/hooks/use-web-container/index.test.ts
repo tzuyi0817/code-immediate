@@ -1,33 +1,24 @@
 import { WebContainer, type FileSystemTree } from '@webcontainer/api';
-import { createApp, type MaybeRefOrGetter } from 'vue';
 import { createFakeWebContainer, FAKE_LOCKFILE, FAKE_PREVIEW_URL } from '@/test-utils/mocks/web-container';
+import { mountComposable } from '@/test-utils/mount-composable';
 import { resetWebContainer } from './boot';
 import { useWebContainer } from '.';
+import type { MaybeRefOrGetter } from 'vue';
 
 vi.mock('@webcontainer/api', () => ({ WebContainer: { boot: vi.fn() } }));
 
 const files: FileSystemTree = { 'package.json': { file: { contents: '{}' } } };
+/** 與 FAKE_PREVIEW_URL 對應的 port */
+const PREVIEW_PORT = 5173;
 
 function setup(source: MaybeRefOrGetter<FileSystemTree> = files) {
   const fake = createFakeWebContainer();
 
   vi.mocked(WebContainer.boot).mockResolvedValue(fake.container as unknown as WebContainer);
 
-  let composable: ReturnType<typeof useWebContainer> | undefined;
+  const { result, app } = mountComposable(() => useWebContainer({ files: source, previewPort: PREVIEW_PORT }));
 
-  const app = createApp({
-    setup() {
-      composable = useWebContainer({ files: source });
-
-      return () => null;
-    },
-  });
-
-  app.mount(document.createElement('div'));
-
-  if (!composable) throw new Error('useWebContainer 尚未初始化');
-
-  return { ...fake, ...composable, app };
+  return { ...fake, ...result, app };
 }
 
 describe('useWebContainer', () => {
@@ -165,16 +156,37 @@ describe('useWebContainer', () => {
     expect(previewUrl.value).toBe(FAKE_PREVIEW_URL);
   });
 
-  it('dev server 停掉後重新啟動，回到 ready 並提供新的預覽網址', async () => {
+  it('其他 port 的 server 就緒（使用者在終端機自己開的）不會成為預覽', async () => {
+    const { start, emit, status, previewUrl } = setup();
+
+    await start();
+    emit('server-ready', 3000, 'https://abc--3000--local.webcontainer.io');
+
+    expect(status.value).toBe('starting');
+    expect(previewUrl.value).toBeNull();
+  });
+
+  it('預覽已經就緒後，其他 port 的 server 就緒不會換掉預覽網址', async () => {
+    const { start, emit, status, previewUrl } = setup();
+
+    await start();
+    emit('server-ready', 5173, FAKE_PREVIEW_URL);
+    emit('server-ready', 5174, 'https://abc--5174--local.webcontainer.io');
+
+    expect(status.value).toBe('ready');
+    expect(previewUrl.value).toBe(FAKE_PREVIEW_URL);
+  });
+
+  it('預覽的 port 關閉後再次就緒，預覽回來', async () => {
     const { start, emit, status, previewUrl } = setup();
 
     await start();
     emit('server-ready', 5173, FAKE_PREVIEW_URL);
     emit('port', 5173, 'close', FAKE_PREVIEW_URL);
-    emit('server-ready', 5174, 'https://abc--5174--local.webcontainer.io');
+    emit('server-ready', 5173, FAKE_PREVIEW_URL);
 
     expect(status.value).toBe('ready');
-    expect(previewUrl.value).toBe('https://abc--5174--local.webcontainer.io');
+    expect(previewUrl.value).toBe(FAKE_PREVIEW_URL);
   });
 
   it('開機失敗時，進入 error 並保留錯誤訊息', async () => {
