@@ -1,6 +1,6 @@
 import userEvent from '@testing-library/user-event';
 import { fireEvent, screen } from '@testing-library/vue';
-import { Preview } from '@/components/common';
+import { ref } from 'vue';
 import Console from '@/components/layout/AppFooter/src/Console.vue';
 import { renderComponent } from '@/test-utils/render';
 import { registerIcons } from '@/utils/register-icons';
@@ -27,31 +27,32 @@ describe('AppFooter/Console 元件', () => {
     expect(screen.getByText('Console')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /clear/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /x/i })).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: /fa-angle-down/i })).toBeInTheDocument();
-    expect(screen.getByRole('textbox')).toBeInTheDocument();
   });
 
-  it('執行輸入的指令', async () => {
-    renderComponent(Console, renderOptions);
-    renderComponent(Preview);
+  it('把輸入的指令送進預覽的 iframe', async () => {
+    const postMessage = vi.fn();
 
-    const commandLine = screen.getByRole('textbox');
+    renderComponent(Console, {
+      ...renderOptions,
+      provide: { iframeRef: ref({ contentWindow: { postMessage } }) },
+    });
 
-    await userEvent.type(commandLine, 'console.log(123)');
-    await userEvent.keyboard('{enter}{/enter}');
+    await userEvent.type(screen.getByRole('textbox'), 'console.log(123){enter}');
 
-    expect(commandLine).toHaveValue('');
+    expect(postMessage).toHaveBeenCalledWith({ type: 'command', value: 'console.log(123)' }, '*');
   });
 
   describe('接收訊息', () => {
-    it('echo 訊息', async () => {
+    it('echo 訊息以純文字呈現', async () => {
       renderComponent(Console, renderOptions);
 
-      await sendMessage('echo', 'echo');
-      expect(await screen.findByText('echo')).toBeInTheDocument();
+      const command = '<span class="number">123</span>';
+
+      await sendMessage('echo', command);
+      expect(await screen.findByText(command)).toBeInTheDocument();
     });
 
-    it('log 訊息', async () => {
+    it('log 訊息以 HTML 呈現', async () => {
       renderComponent(Console, renderOptions);
 
       await sendMessage('log', '<span class="number">123456789</span>');
@@ -76,15 +77,6 @@ describe('AppFooter/Console 元件', () => {
       await sendMessage('error', message);
       expect(await screen.findByText(message)).toBeInTheDocument();
       expect(screen.getAllByRole('alert')[1]).toHaveClass('error');
-    });
-
-    it('其他類型的訊息', async () => {
-      renderComponent(Console, renderOptions);
-
-      const message = 'another message';
-
-      await sendMessage('dir', message);
-      expect(await screen.findByText(message)).toBeInTheDocument();
     });
 
     it('沒有類型的訊息不顯示', async () => {

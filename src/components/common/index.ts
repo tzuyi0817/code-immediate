@@ -6,3 +6,4 @@ export * from './Preview';
 export * from './LoadingButton';
 export * from './Toast';
 export * from './Popup';
+export * from './ConsoleView';
