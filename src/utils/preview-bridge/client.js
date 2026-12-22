@@ -16,13 +16,29 @@
   const HOST_SOURCE = 'code-immediate-host';
   const LEVELS = ['log', 'info', 'warn', 'error', 'debug'];
   const VITE_PREFIX = '[vite]';
+  /** Vue 熱更新失敗時以 console.warn 印出的訊息；錯誤被 Vue 接住，不會觸發 error 事件 */
+  const VUE_HMR_FAILURE = '[HMR] Something went wrong during Vue component hot-reload. Full reload required.';
+  /** 不是使用者加在事件上的欄位：瀏覽器的 isTrusted，以及 Vue 執行處理函式時加上的欄位 */
+  const BUILTIN_EVENT_KEYS = new Set(['isTrusted', '_vts', '_stopped', 'stopImmediatePropagation']);
   /** 物件展開的層數上限；再深的以 {…} 帶過 */
   const MAX_DEPTH = 4;
   /** 值只會放在標籤之間、不會進屬性，所以引號不必跳脫 */
   const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;' };
 
-  /** postMessage 只能傳可複製的資料，而 console 什麼都能印，所以一律先轉成文字 */
+  /**
+   * postMessage 只能傳可複製的資料，而 console 什麼都能印，所以一律先轉成文字。
+   * 這段在使用者呼叫 console 的當下執行，任何值都不能讓它丟錯；
+   * 連型別都讀不到的值（例如已撤銷的 Proxy）以固定文字呈現。
+   */
   function format(value) {
+    try {
+      return String(toText(value));
+    } catch {
+      return '[unprintable]';
+    }
+  }
+
+  function toText(value) {
     if (value instanceof Error) {
       return value.stack || `${value.name}: ${value.message}`;
     }
@@ -54,14 +70,24 @@
     return `<span class="${className}">${escapeHtml(text)}</span>`;
   }
 
+  /** 沒有自訂欄位的 DOM Event：type、target 等都在原型上，展開只看得到 isTrusted */
+  function isPlainEvent(value) {
+    return value instanceof Event && Object.keys(value).every(key => BUILTIN_EVENT_KEYS.has(key));
+  }
+
   /**
-   * 不逐一展開、直接以文字呈現的物件：Error、DOM 元素，以及 Date、RegExp、Map、URL 這類沒有可列舉自有屬性的內建物件
-   * （照一般物件展開只會得到 {}）。其他物件回傳 null，交給 highlight 展開。
+   * 不逐一展開、直接以文字呈現的物件：Error、DOM 元素、沒有自訂欄位的 DOM Event，
+   * 以及 Date、RegExp、Map、URL 這類沒有可列舉自有屬性的內建物件（照一般物件展開只會得到 {}）。
+   * 其他物件回傳 null，交給 highlight 展開。
    */
   function describeOpaque(value) {
     if (value instanceof Error) return escapeHtml(format(value));
 
     if (value instanceof Element) return escapeHtml(value.outerHTML);
+
+    if (isPlainEvent(value)) {
+      return span('def', `${value.constructor?.name || 'Event'} {type: ${JSON.stringify(value.type)}}`);
+    }
 
     const tag = Object.prototype.toString.call(value);
     const isBuiltin = !Array.isArray(value) && tag !== '[object Object]' && Object.keys(value).length === 0;
@@ -143,6 +169,11 @@
     );
   }
 
+  /** 告訴主站頁面出過錯：畫面可能已經損壞，熱更新接不回去，由主站在下一次寫入檔案後重新載入 */
+  function reportCrash() {
+    send('crash', '');
+  }
+
   for (const level of LEVELS) {
     const original = console[level];
 
@@ -151,17 +182,40 @@
         send(level, args.map(format).join(' '), args.map(toHtml).join(' '));
       }
 
+      if (level === 'warn' && args[0] === VUE_HMR_FAILURE) {
+        reportCrash();
+      }
+
       original.apply(console, args);
     };
   }
 
   addEventListener('error', event => {
     send('error', event.message || format(event.error));
+    reportCrash();
   });
 
   addEventListener('unhandledrejection', event => {
     send('error', `Uncaught (in promise) ${format(event.reason)}`);
+    reportCrash();
   });
+
+  /**  以 { 開頭的指令會被 eval 當成程式區塊（{a:1} 得到 1），加上括號後能解析就當成物件，與瀏覽器的 console 相同 */
+  function toExpression(command) {
+    if (!command.trimStart().startsWith('{')) return command;
+
+    // 結尾的分號放進括號會變成語法錯誤，先去掉；換行讓結尾的 // 註解不會吃掉右括號
+    const expression = `(${command.trimEnd().replace(/;$/u, '')}\n)`;
+
+    try {
+      // eslint-disable-next-line sonarjs/code-eval -- 只檢查語法，不執行
+      new Function(expression);
+
+      return expression;
+    } catch {
+      return command;
+    }
+  }
 
   // Console 面板輸入的指令：在預覽頁裡執行，結果與錯誤走上面接管的 console 傳回去
   addEventListener('message', event => {
@@ -177,7 +231,7 @@
     try {
       // 間接呼叫 eval：在全域範圍執行，和在瀏覽器的 console 輸入一樣
       // eslint-disable-next-line no-eval -- 執行使用者在 Console 輸入的指令就是這段的工作
-      console.log(globalThis.eval(value));
+      console.log(globalThis.eval(toExpression(value)));
     } catch (error) {
       console.error(error);
     }

@@ -9,7 +9,9 @@ import FileTree from './components/FileTree/index.vue';
 import GithubLoginPrototype from './components/GithubLoginPrototype/index.vue';
 import ProjectEditor from './components/ProjectEditor/index.vue';
 import TemplateMenu from './components/TemplateMenu/index.vue';
+import { HEIGHT_UNIT, PANEL_LIMIT, usePanelHeight } from './hooks/use-panel-height';
 import { usePreviewConsole } from './hooks/use-preview-console';
+import { usePreviewRecovery } from './hooks/use-preview-recovery';
 import { useProjectDraft } from './hooks/use-project-draft';
 import { useProjectSync } from './hooks/use-project-sync';
 import { LOCKFILE_PATH, useWebContainer, type WebContainerStatus } from './hooks/use-web-container';
@@ -45,9 +47,6 @@ const WIDTH_UNIT = 'vw';
 const MIN_COLUMN_WIDTH = 10;
 /** 檔案樹右側的分隔線：兩邊此消彼長，總寬不變，所以只需要擋下限 */
 const TREE_LIMIT = { min: MIN_COLUMN_WIDTH, max: 100 };
-const HEIGHT_UNIT = 'vh';
-/** 底部面板的高度範圍（vh）：下限留得住分頁列與幾行內容，上限留給編輯器與預覽 */
-const PANEL_LIMIT = { min: 10, max: 70 };
 const PANEL_TABS = [
   { id: 'terminal', label: 'Terminal' },
   { id: 'console', label: 'Console' },
@@ -63,7 +62,7 @@ const flagStore = useFlagStore();
 const treeWidth = ref(`18${WIDTH_UNIT}`);
 const editorWidth = ref(`41${WIDTH_UNIT}`);
 /** 底部面板的高度；編輯器與預覽佔上方剩下的空間 */
-const panelHeight = ref(`30${HEIGHT_UNIT}`);
+const panelHeight = usePanelHeight();
 const activePanelTab = ref<(typeof PANEL_TABS)[number]['id']>('terminal');
 const { status, previewUrl, error, lockfile, fileSystem, webContainer, start, restart } = useWebContainer({
   files: () => takeSnapshot(),
@@ -71,15 +70,16 @@ const { status, previewUrl, error, lockfile, fileSystem, webContainer, start, re
   // Console 橋接由 WebContainer 注入預覽頁，不寫進專案，也不依賴 server 的啟動方式
   previewScript: createPreviewBridgeScript(location.origin),
 });
-const { takeSnapshot, adoptFile } = useProjectSync({ fileSystem });
 const { status: draftStatus, restore: restoreDraft } = useProjectDraft();
 const previewFrameRef = useTemplateRef<HTMLIFrameElement>('previewFrame');
+const { markCrashed, recoverAfterWrite } = usePreviewRecovery({ frame: previewFrameRef, previewUrl });
+const { error: syncError, takeSnapshot, adoptFile } = useProjectSync({ fileSystem, onWritten: recoverAfterWrite });
 const consoleViewRef = useTemplateRef('consoleView');
 const {
   messages: consoleMessages,
   sendCommand,
   clear: clearConsole,
-} = usePreviewConsole({ frame: previewFrameRef, previewUrl });
+} = usePreviewConsole({ frame: previewFrameRef, previewUrl, onCrash: markCrashed });
 /** 草稿還原完、專案內容確定之後才能切換樣板，否則還原會把剛選的樣板蓋掉 */
 const isProjectReady = ref(false);
 
@@ -201,6 +201,14 @@ onMounted(async () => {
             aria-label="Preview"
             class="flex min-w-0 flex-1 flex-col"
           >
+            <p
+              v-if="syncError"
+              role="alert"
+              class="shrink-0 bg-red-900 px-3 py-1 text-sm wrap-break-word"
+            >
+              Some file changes are not syncing: {{ syncError?.message }}
+            </p>
+
             <div
               v-if="!isSupported"
               role="alert"
@@ -272,7 +280,7 @@ onMounted(async () => {
 
           <bottom-panel
             v-model:active="activePanelTab"
-            class="min-h-32 shrink-0"
+            class="shrink-0"
             :style="{ height: panelHeight }"
             :tabs="PANEL_TABS"
           >

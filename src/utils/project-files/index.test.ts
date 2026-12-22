@@ -79,6 +79,28 @@ describe('createFile', () => {
   });
 });
 
+describe('根目錄的 dist', () => {
+  it('不能建立成檔案，也不能把檔案改名過去', () => {
+    expect(createFile(BASE, 'dist')).toEqual({ ok: false, error: 'invalid-path' });
+    expect(createFile(BASE, './dist/')).toEqual({ ok: false, error: 'invalid-path' });
+    expect(renameEntry(BASE, 'index.html', 'dist')).toEqual({ ok: false, error: 'invalid-path' });
+  });
+
+  it('已經有 dist 資料夾時，回報的是名稱重複', () => {
+    const entries = unwrap(createFolder(BASE, 'dist'));
+
+    expect(createFile(entries, 'dist')).toEqual({ ok: false, error: 'already-exists' });
+  });
+
+  it('資料夾、底下的檔案與其他位置的 dist 不受影響', () => {
+    expect(createFolder(BASE, 'dist').ok).toBe(true);
+    expect(createFile(BASE, 'dist/index.js').ok).toBe(true);
+    expect(createFile(BASE, 'src/dist').ok).toBe(true);
+    expect(createFile(BASE, 'dist.ts').ok).toBe(true);
+    expect(renameEntry(BASE, 'public', 'dist').ok).toBe(true);
+  });
+});
+
 describe('createFolder', () => {
   it('記錄新的空資料夾', () => {
     const entries = unwrap(createFolder(BASE, 'src/utils/'));

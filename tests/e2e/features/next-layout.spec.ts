@@ -68,24 +68,14 @@ test.describe('/next：欄寬拖曳', () => {
 
     test('底部面板拖到最低，Console 仍留得住幾行訊息與輸入列，整頁也不會出現捲軸', async ({ page }) => {
       const nextPage = new NextPage(page);
-      // 由左數起：檔案樹右側、編輯器右側，再來是底部面板上方的分隔線
-      const panelDivider = page.getByTitle('drag').nth(2);
+      const panel = page.getByRole('region', { name: 'Panel' });
 
       await nextPage.goto();
       await expect(nextPage.fileTreeItem('main.js')).toBeVisible();
       await page.getByRole('tab', { name: 'Console' }).click();
 
-      const box = await panelDivider.boundingBox();
-
-      if (!box) throw new Error('找不到底部面板的分隔線');
-
-      const x = box.x + box.width / 2;
-      const y = box.y + box.height / 2;
-
-      await page.mouse.move(x, y);
-      await page.mouse.down();
-      await page.mouse.move(x, 600, { steps: 10 });
-      await page.mouse.up();
+      // 面板預設高 180px，拖到接近視窗底部
+      await nextPage.dragPanelDivider(170);
 
       await expect(page.getByRole('textbox', { name: 'Console command' })).toBeInViewport({ ratio: 1 });
 
@@ -99,6 +89,15 @@ test.describe('/next：欄寬拖曳', () => {
       );
 
       expect(overflowY).toBe(0);
+
+      // 往回拖立刻跟著游標變高，不會空轉
+      const lowest = await panel.boundingBox();
+
+      await nextPage.dragPanelDivider(-40);
+
+      const raised = await panel.boundingBox();
+
+      expect((raised?.height ?? 0) - (lowest?.height ?? 0)).toBeCloseTo(40, -1);
     });
   });
 

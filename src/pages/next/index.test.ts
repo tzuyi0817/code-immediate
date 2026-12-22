@@ -195,6 +195,26 @@ describe('Next 頁面', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
+  it('檔案寫不進 WebContainer 時在預覽上方提示，預覽保留，寫入成功後提示消失', async () => {
+    const { webContainer, emit } = setup();
+    const store = useProjectStore();
+
+    await serverReady(emit);
+    await screen.findByTitle('Preview');
+    webContainer.fs.writeFile.mockRejectedValueOnce(new Error('disk full'));
+    store.updateFileContent('index.html', 'first');
+
+    const alert = await within(getPreview()).findByRole('alert');
+
+    expect(alert).toHaveTextContent('Some file changes are not syncing');
+    expect(alert).toHaveTextContent('disk full');
+    expect(screen.getByTitle('Preview')).toBeInTheDocument();
+
+    store.updateFileContent('index.html', 'second');
+
+    await waitFor(() => expect(within(getPreview()).queryByRole('alert')).not.toBeInTheDocument());
+  });
+
   it('瀏覽器不支援時顯示提示，且不嘗試開機', () => {
     setup({ isolated: false });
 

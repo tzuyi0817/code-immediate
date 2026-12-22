@@ -18,7 +18,8 @@ function setup({ url = PREVIEW_URL as string | null } = {}) {
 
   const postMessage = vi.spyOn(target, 'postMessage').mockImplementation(() => {});
   const previewUrl = ref(url);
-  const { result, app } = mountComposable(() => usePreviewConsole({ frame: () => frame, previewUrl }));
+  const onCrash = vi.fn();
+  const { result, app } = mountComposable(() => usePreviewConsole({ frame: () => frame, previewUrl, onCrash }));
 
   /** 模擬預覽頁以 postMessage 傳來的訊息；預設來自預覽 iframe 自己 */
   function receive(
@@ -28,7 +29,7 @@ function setup({ url = PREVIEW_URL as string | null } = {}) {
     dispatchEvent(new MessageEvent('message', { data, origin, source }));
   }
 
-  return { ...result, app, frame, target, postMessage, previewUrl, receive };
+  return { ...result, app, frame, target, postMessage, previewUrl, onCrash, receive };
 }
 
 /** 訊息每個畫格才整批更新一次；測試以假的畫格推進 */
@@ -155,6 +156,21 @@ describe('usePreviewConsole', () => {
       { type: 'log', text: 'first' },
       { type: 'log', text: 'second' },
     ]);
+  });
+
+  it('預覽頁回報出過錯時通知呼叫端，不顯示成訊息；其他視窗送來的不算', () => {
+    const { messages, onCrash, receive } = setup();
+
+    receive(bridgeMessage('crash', ''), { origin: 'https://evil.test' });
+    receive(bridgeMessage('crash', ''), { source: parent });
+
+    expect(onCrash).not.toHaveBeenCalled();
+
+    receive(bridgeMessage('crash', ''));
+    nextFrame();
+
+    expect(onCrash).toHaveBeenCalledOnce();
+    expect(messages.value).toEqual([]);
   });
 
   it('clear 連還沒顯示的訊息一起丟掉', () => {

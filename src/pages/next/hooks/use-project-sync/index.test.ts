@@ -23,7 +23,8 @@ function setup() {
   const fake = createFakeWebContainer();
   const { fs } = fake.container;
   const fileSystem = shallowRef<typeof fs | null>(null);
-  const { result: composable, app } = mountComposable(() => useProjectSync({ fileSystem }), [pinia]);
+  const onWritten = vi.fn();
+  const { result: composable, app } = mountComposable(() => useProjectSync({ fileSystem, onWritten }), [pinia]);
   const { takeSnapshot } = composable;
 
   /** 接上檔案系統，並等接上時的那一輪補齊結束 */
@@ -56,7 +57,7 @@ function setup() {
     await vi.advanceTimersByTimeAsync(WATCH_DELAY / 2);
   }
 
-  return { store, app, fs, fake, fileSystem, connect, attach, changeDisk, editBeforeScan, ...composable };
+  return { store, app, fs, fake, fileSystem, onWritten, connect, attach, changeDisk, editBeforeScan, ...composable };
 }
 
 /** 與 setup 放進 store 的專案相同的磁碟內容 */
@@ -159,6 +160,26 @@ describe('useProjectSync', () => {
     expect(fs.writeFile).toHaveBeenCalledWith('src/main.ts', 'first');
     expect(fs.writeFile).toHaveBeenCalledWith('index.html', 'second');
     expect(error.value).toBeNull();
+  });
+
+  it('變更全部寫入後才通知，沒有東西要寫或寫入失敗時不通知', async () => {
+    const { store, fs, attach, onWritten } = setup();
+
+    await attach();
+
+    expect(onWritten).not.toHaveBeenCalled();
+
+    fs.writeFile.mockRejectedValueOnce(new Error('disk full'));
+    store.updateFileContent('src/main.ts', 'first');
+    await settle();
+
+    expect(onWritten).not.toHaveBeenCalled();
+
+    store.updateFileContent('src/main.ts', 'second');
+    await settle();
+
+    expect(onWritten).toHaveBeenCalledOnce();
+    expect(fs.writeFile.mock.invocationCallOrder.at(-1)).toBeLessThan(onWritten.mock.invocationCallOrder[0] ?? 0);
   });
 
   it('收進 WebContainer 內產生的檔案時不會再寫回去', async () => {
@@ -289,6 +310,33 @@ describe('useProjectSync', () => {
       expect(store.files).toContainEqual({ path: 'dist/lib.js', content: 'lib' });
     });
 
+    it('終端機清掉專案自己的 dist 後再編輯其中的檔案，會先補回資料夾，後續的變更照常寫入', async () => {
+      const { store, fs, error, attach, changeDisk } = setup();
+      const folders = new Set(['src']);
+
+      store.createFile('dist/sub/lib.js', 'lib');
+      await attach();
+      fs.mkdir.mockImplementation(path => {
+        folders.add(path);
+
+        return Promise.resolve(path);
+      });
+      fs.writeFile.mockImplementation(path => {
+        const folder = path.split('/').slice(0, -1).join('/');
+
+        return !folder || folders.has(folder) ? Promise.resolve() : Promise.reject(new Error(`ENOENT: ${path}`));
+      });
+
+      await changeDisk(DISK, 'dist');
+      store.updateFileContent('dist/sub/lib.js', 'edited');
+      store.createFile('src/new.ts', 'new');
+      await settle();
+
+      expect(error.value).toBeNull();
+      expect(fs.writeFile).toHaveBeenCalledWith('dist/sub/lib.js', 'edited');
+      expect(fs.writeFile).toHaveBeenCalledWith('src/new.ts', 'new');
+    });
+
     it('node_modules 裡的變動不觸發掃描', async () => {
       const { fs, fake, attach } = setup();
 
@@ -400,6 +448,31 @@ describe('useProjectSync', () => {
 
       expect(fake.getWatcher()?.close).toHaveBeenCalledTimes(1);
       expect(fs.readdir).not.toHaveBeenCalled();
+    });
+
+    it('檔案系統收回後不留下它的錯誤，還在進行的寫入失敗也不算', async () => {
+      const { store, fs, error, fileSystem, attach } = setup();
+      const pending = Promise.withResolvers<void>();
+
+      await attach();
+      fs.writeFile.mockRejectedValueOnce(new Error('disk full'));
+      store.updateFileContent('src/main.ts', 'first');
+      await settle();
+
+      expect(error.value?.message).toBe('disk full');
+
+      fs.writeFile.mockReturnValueOnce(pending.promise);
+      store.updateFileContent('src/main.ts', 'second');
+      await settle();
+      fileSystem.value = null;
+      await nextTick();
+
+      expect(error.value).toBeNull();
+
+      pending.reject(new Error('torn down'));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(error.value).toBeNull();
     });
 
     it('無法監看時回報錯誤，專案 → 檔案系統的方向照常運作', async () => {

@@ -3,6 +3,7 @@ import clientScript from './client.js?raw';
 import {
   createPreviewBridgeCommand,
   createPreviewBridgeScript,
+  isPreviewCrashReport,
   parsePreviewBridgeMessage,
   PREVIEW_BRIDGE_HOST_SOURCE,
   PREVIEW_BRIDGE_LEVELS,
@@ -149,7 +150,7 @@ describe('預覽頁內的橋接腳本', () => {
     inject();
     dispatchEvent(new ErrorEvent('error', { message: 'Uncaught Error: boom' }));
 
-    expect(postMessage).toHaveBeenCalledExactlyOnceWith(
+    expect(postMessage).toHaveBeenCalledWith(
       { source: PREVIEW_BRIDGE_SOURCE, type: 'error', message: 'Uncaught Error: boom' },
       PARENT_ORIGIN,
     );
@@ -161,7 +162,7 @@ describe('預覽頁內的橋接腳本', () => {
     inject();
     dispatchEvent(event);
 
-    expect(postMessage).toHaveBeenCalledExactlyOnceWith(
+    expect(postMessage).toHaveBeenCalledWith(
       { source: PREVIEW_BRIDGE_SOURCE, type: 'error', message: 'Uncaught (in promise) nope' },
       PARENT_ORIGIN,
     );
@@ -181,6 +182,45 @@ describe('預覽頁內的橋接腳本', () => {
     );
   });
 
+  it.each([
+    [
+      '已撤銷的 Proxy',
+      () => {
+        const { proxy, revoke } = Proxy.revocable({}, {});
+
+        revoke();
+
+        return proxy;
+      },
+    ],
+    [
+      '讀取未知屬性就丟錯的 Proxy',
+      () =>
+        new Proxy(
+          {},
+          {
+            get() {
+              throw new Error('unknown property');
+            },
+          },
+        ),
+    ],
+    ['沒有原型的函式', () => Object.setPrototypeOf(() => 1, null) as unknown],
+  ])('%s不會讓 console 丟錯：照常印出，並以固定文字傳給主站', (_name, createValue) => {
+    const value = createValue();
+    const original = vi.fn();
+
+    console.log = original;
+    inject();
+
+    expect(() => console.log(value)).not.toThrow();
+    expect(original).toHaveBeenCalledOnce();
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ type: 'log', message: '[unprintable]' }),
+      PARENT_ORIGIN,
+    );
+  });
+
   it('以沒有原型的物件 reject 的 Promise 照常回報', () => {
     const reason = Object.assign(Object.create(null) as Record<string, unknown>, { n: 1n });
     const event = Object.assign(new Event('unhandledrejection'), { reason });
@@ -188,7 +228,7 @@ describe('預覽頁內的橋接腳本', () => {
     inject();
 
     expect(() => dispatchEvent(event)).not.toThrow();
-    expect(postMessage).toHaveBeenCalledExactlyOnceWith(
+    expect(postMessage).toHaveBeenCalledWith(
       { source: PREVIEW_BRIDGE_SOURCE, type: 'error', message: 'Uncaught (in promise) [object Object]' },
       PARENT_ORIGIN,
     );
@@ -228,6 +268,37 @@ describe('預覽頁內的橋接腳本', () => {
       }),
       PARENT_ORIGIN,
     );
+  });
+
+  it('DOM Event 顯示建構子名稱與事件種類，不會只剩 isTrusted', () => {
+    inject();
+    console.log(new MouseEvent('click'), { event: new CustomEvent('<b>') });
+
+    const [{ html }] = postMessage.mock.calls[0];
+
+    expect(html).toContain('<span class="def">MouseEvent {type: "click"}</span>');
+    expect(html).toContain('<span class="def">CustomEvent {type: "&lt;b&gt;"}</span>');
+    expect(html).not.toContain('isTrusted');
+  });
+
+  it('Vue 在事件上加的欄位不影響顯示', () => {
+    inject();
+    console.log(
+      Object.assign(new MouseEvent('click'), { _vts: 1, _stopped: true, stopImmediatePropagation: () => {} }),
+    );
+
+    const [{ html }] = postMessage.mock.calls[0];
+
+    expect(html).toBe('<span class="def">MouseEvent {type: "click"}</span>');
+  });
+
+  it('帶有自訂欄位的 Event 照常展開，欄位不會遺失', () => {
+    inject();
+    console.log(Object.assign(new Event('cart'), { total: 7 }));
+
+    const [{ html }] = postMessage.mock.calls[0];
+
+    expect(html).toContain('<span class="key">total:</span> <span class="number">7</span>');
   });
 
   it('物件裡的 Date 也以字串表示呈現', () => {
@@ -275,6 +346,41 @@ describe('預覽頁內的橋接腳本', () => {
     expect(html).toContain('<span class="key">d:</span> {…}');
   });
 
+  describe('回報頁面出過錯', () => {
+    const CRASH_REPORT = { source: PREVIEW_BRIDGE_SOURCE, type: 'crash', message: '' };
+
+    it.each([
+      [
+        'Vue 熱更新失敗',
+        () => {
+          console.warn('[HMR] Something went wrong during Vue component hot-reload. Full reload required.');
+        },
+      ],
+      ['未捕捉的錯誤', () => dispatchEvent(new ErrorEvent('error', { message: 'boom' }))],
+      ['未處理的 rejection', () => dispatchEvent(Object.assign(new Event('unhandledrejection'), { reason: 'boom' }))],
+    ])('%s時回報主站', (_, fail) => {
+      inject();
+      fail();
+
+      expect(postMessage).toHaveBeenCalledWith(CRASH_REPORT, PARENT_ORIGIN);
+      expect(isPreviewCrashReport(CRASH_REPORT)).toBe(true);
+    });
+
+    it('一般的警告與錯誤訊息不算', () => {
+      inject();
+      console.warn('careful');
+      console.error(new Error('handled'));
+
+      expect(postMessage).not.toHaveBeenCalledWith(CRASH_REPORT, PARENT_ORIGIN);
+    });
+
+    it('格式不符的資料不是回報', () => {
+      expect(isPreviewCrashReport({ type: 'crash' })).toBe(false);
+      expect(isPreviewCrashReport({ source: PREVIEW_BRIDGE_SOURCE, type: 'error', message: '' })).toBe(false);
+      expect(isPreviewCrashReport(null)).toBe(false);
+    });
+  });
+
   describe('主站送來的指令', () => {
     it('先回傳指令原文（echo），再執行並把結果以 log 傳回', () => {
       inject();
@@ -290,6 +396,39 @@ describe('預覽頁內的橋接腳本', () => {
         expect.objectContaining({ type: 'log', message: '3', html: '<span class="number">3</span>' }),
         PARENT_ORIGIN,
       );
+    });
+
+    it.each([
+      ['{a:1}', '{"a":1}'],
+      ['  { a: 1, b: { c: 2 } }', '{"a":1,"b":{"c":2}}'],
+      ['{}', '{}'],
+      ['{ a: 1 } // 註解', '{"a":1}'],
+      ['{ a: 1, b: 2 } ;', '{"a":1,"b":2}'],
+    ])('以 { 開頭的物件 %s 當成物件，而不是程式區塊', (command, message) => {
+      inject();
+      receiveFromHost(createPreviewBridgeCommand(command));
+
+      expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'log', message }), PARENT_ORIGIN);
+    });
+
+    it.each([
+      ['{ let x = 1; x + 1 }', '2'],
+      ['{ a: 1 }; 5', '5'],
+    ])('以 { 開頭但不是物件的 %s 照程式區塊執行', (command, message) => {
+      inject();
+      receiveFromHost(createPreviewBridgeCommand(command));
+
+      expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'log', message }), PARENT_ORIGIN);
+    });
+
+    it('以 { 開頭的指令只執行一次', () => {
+      const count = vi.fn(() => 1);
+
+      vi.stubGlobal('count', count);
+      inject();
+      receiveFromHost(createPreviewBridgeCommand('{ a: count() }'));
+
+      expect(count).toHaveBeenCalledOnce();
     });
 
     it('指令執行失敗時把錯誤以 error 傳回', () => {

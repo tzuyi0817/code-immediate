@@ -4,7 +4,9 @@ import { isString } from '@/utils/check-type';
 import { debounce } from '@/utils/common';
 import { toFileSystemTree } from '@/utils/file-system-tree';
 import { applyFileSystemOperations, diffProjectEntries, type FileSystemOperation } from '@/utils/project-diff';
+import { getDirName } from '@/utils/project-path';
 import {
+  isBuildOutputPath,
   isIgnoredPath,
   omitBuildOutput,
   PROJECT_ROOT,
@@ -33,6 +35,8 @@ interface FileSystem extends ScannableFileSystem {
 interface UseProjectSyncOptions {
   /** 專案檔案已掛載、可以寫入的檔案系統；開機中、失敗或重新開機期間為 null */
   fileSystem: WatchSource<FileSystem | null>;
+  /** 專案的變更全部寫進檔案系統後呼叫 */
+  onWritten?: () => void;
 }
 
 /** 最後一次變更後等多久才寫入，連續打字只會寫一次 */
@@ -40,16 +44,27 @@ export const SYNC_DELAY = 300;
 /** 檔案系統最後一次變動後等多久才掃描；安裝套件會連續動很多檔案，等它告一段落再讀一次就好 */
 export const WATCH_DELAY = 300;
 
-function applyOperation(fileSystem: FileSystem, operation: FileSystemOperation) {
+async function applyOperation(fileSystem: FileSystem, operation: FileSystemOperation) {
   if (operation.type === 'mkdir') {
-    return fileSystem.mkdir(operation.path, { recursive: true });
+    await fileSystem.mkdir(operation.path, { recursive: true });
+
+    return;
   }
 
   if (operation.type === 'write') {
-    return fileSystem.writeFile(operation.path, operation.content);
+    const folder = getDirName(operation.path);
+
+    // 掃描不看建置輸出（dist），基準不知道終端機已經清掉它，差異裡就不會有對應的 mkdir：先補回上層資料夾再寫
+    if (isBuildOutputPath(folder)) {
+      await fileSystem.mkdir(folder, { recursive: true });
+    }
+
+    await fileSystem.writeFile(operation.path, operation.content);
+
+    return;
   }
 
-  return fileSystem.rm(operation.path, { recursive: true, force: true });
+  await fileSystem.rm(operation.path, { recursive: true, force: true });
 }
 
 /**
@@ -65,7 +80,7 @@ function applyOperation(fileSystem: FileSystem, operation: FileSystemOperation) 
  * 兩個方向不會互相觸發成迴圈：自己寫進去的內容寫完就是基準，掃描回來與基準相同，不算變更；
  * 而且掃描排在寫入之後依序進行，不會讀到寫到一半的狀態，也不會拿舊內容蓋掉使用者還沒寫入的編輯。
  */
-export function useProjectSync({ fileSystem: source }: UseProjectSyncOptions) {
+export function useProjectSync({ fileSystem: source, onWritten }: UseProjectSyncOptions) {
   const projectStore = useProjectStore();
   const error = ref<Error | null>(null);
   const schedule = debounce(flush, SYNC_DELAY);
@@ -112,17 +127,27 @@ export function useProjectSync({ fileSystem: source }: UseProjectSyncOptions) {
     // store 每次變更都換新的物件，同一個物件代表沒有東西要送
     if (!target || !base || base === next) return;
 
+    const operations = diffProjectEntries(base, next);
+
     try {
-      for (const operation of diffProjectEntries(base, next)) {
+      for (const operation of operations) {
         await applyOperation(target, operation);
       }
 
       // 寫到一半失敗時不更新基準，下一輪會整批重送；這些操作重複執行結果相同
-      if (fileSystem === target) synced = next;
+      if (fileSystem === target) {
+        synced = next;
+      }
 
       error.value = null;
+
+      if (operations.length > 0) {
+        onWritten?.();
+      }
     } catch (error_) {
-      error.value = toError(error_);
+      if (fileSystem === target) {
+        error.value = toError(error_);
+      }
     }
   }
 
@@ -191,6 +216,7 @@ export function useProjectSync({ fileSystem: source }: UseProjectSyncOptions) {
   // 檔案系統接上時立刻補齊開機期間的變更
   watch(source, nextFileSystem => {
     fileSystem = nextFileSystem;
+    error.value = null;
     stopWatching();
 
     if (!nextFileSystem) return;

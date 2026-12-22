@@ -1,4 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/vue';
+import { reloadPreview } from '@webcontainer/api/utils';
+import { useProjectStore } from '@/store';
 import { FAKE_PREVIEW_URL, RUNNING_PROCESS } from '@/test-utils/mocks/web-container';
 import { FakeTerminal } from '@/test-utils/mocks/xterm';
 import {
@@ -13,8 +15,10 @@ import {
   STARTUP_INPUT,
 } from '@/test-utils/next-page';
 import { createPreviewBridgeCommand } from '@/utils/preview-bridge';
+import { MIN_PANEL_HEIGHT } from './hooks/use-panel-height';
 
 vi.mock('@webcontainer/api', () => ({ WebContainer: { boot: vi.fn() } }));
+vi.mock('@webcontainer/api/utils', () => ({ reloadPreview: vi.fn(() => Promise.resolve()) }));
 vi.mock('@xterm/xterm', async () => ({ Terminal: (await import('@/test-utils/mocks/xterm')).FakeTerminal }));
 vi.mock('@xterm/addon-fit', async () => ({ FitAddon: (await import('@/test-utils/mocks/xterm')).FakeFitAddon }));
 // jsdom 沒有 IndexedDB，草稿的讀寫以 mock 取代；預設沒有草稿。離開頁面的備援用 localStorage，走真正的實作
@@ -79,6 +83,21 @@ describe('Next 頁面', () => {
       expect(getPanelHeight()).toBeCloseTo(PANEL_HEIGHT + 5);
     });
 
+    it.each([600, 240])('%dpx 高的視窗把面板拖到最低後，往上拖立刻跟著變高', async height => {
+      vi.stubGlobal('innerHeight', height);
+      setup();
+
+      for (let step = 0; step < 12; step++) await dragPanelHandle(10);
+
+      const lowest = getPanelHeight();
+
+      expect((lowest / 100) * height).toBeCloseTo(MIN_PANEL_HEIGHT);
+
+      await dragPanelHandle(-20);
+
+      expect(getPanelHeight()).toBeCloseTo(lowest + (20 / height) * 100);
+    });
+
     it('面板高度不會被拖到超出上下限', async () => {
       vi.stubGlobal('innerHeight', VIEWPORT_HEIGHT);
       setup();
@@ -103,6 +122,19 @@ describe('Next 頁面', () => {
 
       expect(await within(panel).findByText('hello from preview')).toHaveClass('console-message', 'log');
       expect(within(panel).getByText('Uncaught Error: boom')).toHaveClass('console-message', 'error');
+    });
+
+    it('預覽頁回報出過錯後，編輯檔案會重新載入預覽', async () => {
+      const { emit } = setup();
+      const preview = await getPreviewWindow(emit);
+      const store = useProjectStore();
+
+      receiveFromPreview(preview, 'crash', '');
+      store.updateFileContent(store.files[0]?.path ?? '', 'fixed');
+
+      await waitFor(() => expect(reloadPreview).toHaveBeenCalledExactlyOnceWith(screen.getByTestId('preview-frame')), {
+        timeout: 3000,
+      });
     });
 
     it('不是預覽 iframe 送來的訊息不顯示', async () => {

@@ -63,6 +63,11 @@ export function parsePreviewBridgeMessage(data: unknown): PreviewBridgeMessage |
   return { source, type, message, html };
 }
 
+/** 預覽頁回報自己出過錯（未捕捉的錯誤、Vue 熱更新失敗）；不是 Console 的訊息，格式同樣只檢查、不判斷來源 */
+export function isPreviewCrashReport(data: unknown) {
+  return isObject(data) && data.source === PREVIEW_BRIDGE_SOURCE && data.type === 'crash';
+}
+
 /** 消毒預覽頁傳來的上色 HTML：只留下 span 與名單內的 class，其餘標記與屬性一律移除 */
 export function sanitizeConsoleHtml(html: string) {
   return purifier.sanitize(html);
