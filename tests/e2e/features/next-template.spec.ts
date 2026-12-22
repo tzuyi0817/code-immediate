@@ -23,7 +23,8 @@ test.describe('/next：切換樣板', () => {
 
     await expect(nextPage.fileTreeItem('App.vue')).toBeVisible();
     await expect(nextPage.fileTreeItem('draft.js')).toBeHidden();
-    await expect(page.getByRole('tab')).toHaveCount(0);
+    // 只數編輯器的分頁：底部面板的 Terminal、Console 也是 tab
+    await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveCount(0);
 
     // 重新安裝 Vue 的依賴後，預覽顯示的是新樣板
     await nextPage.waitForPreview();

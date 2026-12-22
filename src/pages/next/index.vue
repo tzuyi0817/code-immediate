@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, onMounted, ref, useTemplateRef, watch } from 'vue';
 import { ConsoleView, Drag } from '@/components/common';
 import { useFlagStore, useProjectStore } from '@/store';
-import { createPreviewBridgeTree, PREVIEW_COMMAND, PREVIEW_PORT } from '@/utils/preview-bridge';
+import { createPreviewBridgeScript, PREVIEW_COMMAND, PREVIEW_PORT } from '@/utils/preview-bridge';
 import BottomPanel from './components/BottomPanel/index.vue';
 import EditorTabs from './components/EditorTabs/index.vue';
 import FileTree from './components/FileTree/index.vue';
@@ -66,9 +66,10 @@ const editorWidth = ref(`41${WIDTH_UNIT}`);
 const panelHeight = ref(`30${HEIGHT_UNIT}`);
 const activePanelTab = ref<(typeof PANEL_TABS)[number]['id']>('terminal');
 const { status, previewUrl, error, lockfile, fileSystem, webContainer, start, restart } = useWebContainer({
-  // 平台的隱藏 Vite 設定跟著專案一起掛載；它不在專案內容裡，所以不會出現在檔案樹與草稿
-  files: () => ({ ...takeSnapshot(), ...createPreviewBridgeTree(location.origin) }),
+  files: () => takeSnapshot(),
   previewPort: PREVIEW_PORT,
+  // Console 橋接由 WebContainer 注入預覽頁，不寫進專案，也不依賴 server 的啟動方式
+  previewScript: createPreviewBridgeScript(location.origin),
 });
 const { takeSnapshot, adoptFile } = useProjectSync({ fileSystem });
 const { status: draftStatus, restore: restoreDraft } = useProjectDraft();
@@ -271,7 +272,7 @@ onMounted(async () => {
 
           <bottom-panel
             v-model:active="activePanelTab"
-            class="shrink-0"
+            class="min-h-32 shrink-0"
             :style="{ height: panelHeight }"
             :tabs="PANEL_TABS"
           >

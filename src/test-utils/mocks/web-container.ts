@@ -91,6 +91,7 @@ interface FakeWebContainer {
   container: {
     on: Mock<(event: string, listener: Listener) => () => boolean>;
     mount: Mock<() => Promise<void>>;
+    setPreviewScript: Mock<(scriptSrc: string) => Promise<void>>;
     spawn: Mock<(command: string, args: string[], options?: unknown) => Promise<FakeProcess>>;
     fs: FakeDisk & {
       watch: Mock<(path: string, options: { recursive: true }, listener: WatchListener) => { close: Mock<() => void> }>;
@@ -144,6 +145,7 @@ export function createFakeWebContainer(processes: Record<string, FakeProcessOpti
       return () => listeners.delete(event);
     }),
     mount: vi.fn(() => Promise.resolve()),
+    setPreviewScript: vi.fn((_scriptSrc: string) => Promise.resolve()),
     spawn: vi.fn((command: string, args: string[], _options?: unknown) => {
       const commandLine = [command, ...args].join(' ');
       const process = createFakeProcess(processes[commandLine]);

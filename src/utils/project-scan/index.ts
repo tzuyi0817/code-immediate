@@ -1,4 +1,5 @@
 import { isString } from '@/utils/check-type';
+import { EXCLUDED_DIRECTORIES } from '@/utils/project-path';
 import type { ProjectEntries, ProjectFile } from '@/types/project';
 
 interface DirectoryEntry {
@@ -12,16 +13,37 @@ export interface ScannableFileSystem {
   readFile: (path: string) => Promise<Uint8Array | string>;
 }
 
-/** 平台自己放檔案的資料夾（例如包住使用者設定的 Vite 設定）；在檔案系統裡，但不是專案內容 */
-export const PLATFORM_DIRECTORY = '.code-immediate';
-/** 不屬於專案內容的資料夾：安裝產物、版本控制資料與平台的檔案，不該進編輯器與暫存 */
-const IGNORED_DIRECTORIES = new Set(['node_modules', '.git', PLATFORM_DIRECTORY]);
+/** 不屬於專案內容的資料夾，不該進編輯器與暫存；與路徑驗證共用同一份名單 */
+const IGNORED_DIRECTORIES = new Set(EXCLUDED_DIRECTORIES);
 /** 專案根目錄在檔案系統裡的路徑；掃描與監看都從這裡開始 */
 export const PROJECT_ROOT = '.';
+/**
+ * 根目錄下的建置輸出資料夾（Vite 預設的 outDir）：終端機建置產生的檔案不帶回專案。
+ * 只看根目錄，`packages/app/dist` 這類可能是原始碼的資料夾照常同步。
+ */
+const BUILD_OUTPUT_DIRECTORIES = new Set(['dist']);
 
 /** 路徑是否位於不屬於專案內容的資料夾裡（或就是那個資料夾） */
 export function isIgnoredPath(path: string) {
   return path.split('/').some(segment => IGNORED_DIRECTORIES.has(segment));
+}
+
+/** 路徑是否位於根目錄的建置輸出資料夾裡（或就是那個資料夾） */
+export function isBuildOutputPath(path: string) {
+  const [root = ''] = path.split('/', 1);
+
+  return BUILD_OUTPUT_DIRECTORIES.has(root);
+}
+
+/**
+ * 去掉位於建置輸出資料夾裡的檔案與資料夾。掃描讀不到這些路徑，
+ * 拿專案內容與掃描結果比對前先去掉，專案自己的 `dist` 才不會被當成「檔案系統刪掉了」。
+ */
+export function omitBuildOutput(entries: ProjectEntries): ProjectEntries {
+  return {
+    files: entries.files.filter(file => !isBuildOutputPath(file.path)),
+    folders: entries.folders.filter(folder => !isBuildOutputPath(folder)),
+  };
 }
 
 /** 讀出文字檔的內容；不是 UTF-8 文字（圖片、字型等二進位檔）或讀取途中被刪掉時回傳 null */
@@ -37,9 +59,12 @@ async function readTextFile(fileSystem: ScannableFileSystem, path: string) {
 
 async function scanDirectory(fileSystem: ScannableFileSystem, directory: string): Promise<ProjectEntries> {
   const children = await fileSystem.readdir(directory, { withFileTypes: true });
-  const visible = children.filter(child => !IGNORED_DIRECTORIES.has(child.name));
 
   const toPath = (name: string) => (directory === PROJECT_ROOT ? name : `${directory}/${name}`);
+
+  const visible = children.filter(child => {
+    return !IGNORED_DIRECTORIES.has(child.name) && !isBuildOutputPath(toPath(child.name));
+  });
 
   const results = await Promise.all(
     visible.map(async (child): Promise<ProjectEntries> => {

@@ -1,32 +1,18 @@
 /* eslint-disable no-console -- 測試的對象就是被接管的 console */
-import { isString } from '@/utils/check-type';
-import { isIgnoredPath } from '@/utils/project-scan';
+import clientScript from './client.js?raw';
 import {
   createPreviewBridgeCommand,
-  createPreviewBridgeConfig,
-  createPreviewBridgeTree,
+  createPreviewBridgeScript,
   parsePreviewBridgeMessage,
   PREVIEW_BRIDGE_HOST_SOURCE,
   PREVIEW_BRIDGE_LEVELS,
   PREVIEW_BRIDGE_SOURCE,
   PREVIEW_COMMAND,
-  PREVIEW_CONFIG_PATH,
   PREVIEW_PORT,
   sanitizeConsoleHtml,
 } from '.';
 
 const PARENT_ORIGIN = 'https://code-immediate.test';
-
-/** 取出設定檔裡內嵌的橋接腳本（以 JSON 字串常值存放） */
-function extractClientScript(config: string) {
-  const literal = /const CLIENT_SCRIPT = (".*");\n/u.exec(config)?.[1];
-
-  const script: unknown = literal ? JSON.parse(literal) : null;
-
-  if (!isString(script)) throw new Error('設定檔裡找不到橋接腳本');
-
-  return script;
-}
 
 /** 模擬 postMessage 送進預覽頁的訊息；jsdom 的 MessageEvent 不接受假的 source，所以事後補上 */
 function receiveFromHost(data: unknown, { origin = PARENT_ORIGIN, source = parent as unknown } = {}) {
@@ -36,49 +22,26 @@ function receiveFromHost(data: unknown, { origin = PARENT_ORIGIN, source = paren
   dispatchEvent(event);
 }
 
-describe('預覽橋接的隱藏 Vite 設定', () => {
-  it('放在平台專用的資料夾，不會被掃描帶回專案（不顯示、不存檔）', () => {
-    expect(PREVIEW_CONFIG_PATH).toBe('.code-immediate/vite.config.mjs');
-    expect(isIgnoredPath(PREVIEW_CONFIG_PATH)).toBe(true);
-  });
+describe('createPreviewBridgeScript', () => {
+  it('把主站的來源寫進腳本，作為 postMessage 的目標', () => {
+    const script = createPreviewBridgeScript(PARENT_ORIGIN);
 
-  it('不放在 node_modules 裡：安裝前就有 node_modules 會讓 WebContainer 的 pnpm 依 lockfile 安裝失敗', () => {
-    expect(PREVIEW_CONFIG_PATH.split('/')).not.toContain('node_modules');
-  });
-
-  it('載入使用者的 vite.config，並在它之上加掛橋接 plugin', () => {
-    const config = createPreviewBridgeConfig(PARENT_ORIGIN);
-
-    expect(config).toContain("import { loadConfigFromFile, mergeConfig } from 'vite';");
-    expect(config).toContain('await loadConfigFromFile(env)');
-    expect(config).toContain('mergeConfig(loaded?.config ?? {}, { plugins: [consoleBridge(configFiles)] })');
-  });
-
-  it('把主站的來源交給橋接腳本，作為 postMessage 的目標', () => {
-    const config = createPreviewBridgeConfig(PARENT_ORIGIN);
-
-    expect(config).toContain(`const PARENT_ORIGIN = ${JSON.stringify(PARENT_ORIGIN)};`);
-    expect(config).toContain("attrs: { 'data-parent-origin': PARENT_ORIGIN }");
+    expect(script).toContain(`const parentOrigin = ${JSON.stringify(PARENT_ORIGIN)};`);
+    expect(script).not.toContain('__CODE_IMMEDIATE_PARENT_ORIGIN__');
   });
 
   it('來源字串裡的特殊字元不會跳出字串常值', () => {
-    const config = createPreviewBridgeConfig('https://a.test";process.exit();"');
+    const script = createPreviewBridgeScript("https://a.test';alert(1);'");
 
-    expect(config).toContain(String.raw`const PARENT_ORIGIN = "https://a.test\";process.exit();\"";`);
+    expect(script).toContain('const parentOrigin = "https://a.test\';alert(1);\'";');
   });
 
-  it('以 mount 用的巢狀結構提供設定檔', () => {
-    expect(createPreviewBridgeTree(PARENT_ORIGIN)).toEqual({
-      '.code-immediate': {
-        directory: {
-          'vite.config.mjs': { file: { contents: createPreviewBridgeConfig(PARENT_ORIGIN) } },
-        },
-      },
-    });
+  it('來源裡的 $ 不會被當成替換樣式', () => {
+    expect(createPreviewBridgeScript("https://a$&b$'c.test")).toContain(`const parentOrigin = "https://a$&b$'c.test";`);
   });
 
-  it('平台的啟動指令直接執行 vite 並指定隱藏設定與固定的 port，不經過 scripts.dev', () => {
-    expect(PREVIEW_COMMAND).toBe(`pnpm exec vite --config ${PREVIEW_CONFIG_PATH} --port ${PREVIEW_PORT} --strictPort`);
+  it('平台的啟動指令直接執行 vite 並固定 port，不經過 scripts.dev', () => {
+    expect(PREVIEW_COMMAND).toBe(`pnpm exec vite --port ${PREVIEW_PORT} --strictPort`);
   });
 });
 
@@ -88,19 +51,14 @@ describe('預覽頁內的橋接腳本', () => {
   const listeners: [string, EventListenerOrEventListenerObject][] = [];
 
   /**
-   * 像 plugin 注入的那樣，以帶有 data-parent-origin 的 script 執行橋接腳本。
-   * 測試環境的 jsdom 不執行 inline script，所以直接執行腳本文字，並補上它執行時看得到的 currentScript。
+   * 像 WebContainer 注入預覽頁那樣執行橋接腳本。
+   * 測試環境的 jsdom 不執行 inline script，所以直接執行腳本文字。
    */
   function inject({ embedded = true } = {}) {
-    const script = document.createElement('script');
-
-    script.dataset.parentOrigin = PARENT_ORIGIN;
-    vi.spyOn(document, 'currentScript', 'get').mockReturnValue(script);
-
     if (embedded) vi.stubGlobal('parent', { postMessage });
 
     // eslint-disable-next-line sonarjs/code-eval -- 要執行的就是產生出來的腳本文字本身
-    new Function(extractClientScript(createPreviewBridgeConfig(PARENT_ORIGIN)))();
+    new Function(createPreviewBridgeScript(PARENT_ORIGIN))();
   }
 
   beforeEach(() => {
@@ -126,6 +84,33 @@ describe('預覽頁內的橋接腳本', () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     postMessage.mockReset();
+  });
+
+  it('Vite client 的連線與 HMR 除錯訊息不傳給主站，但照常印在預覽頁自己的 console', () => {
+    const original = console.debug;
+
+    inject();
+    // 直接寫成一個字串的（connecting、connected、css hot updated）
+    console.debug('[vite] connecting...');
+    console.debug('[vite] css hot updated: /src/style.css');
+    // 經 HMR logger 印的：`console.debug("[vite]", ...msg)`，前綴是獨立的第一個參數
+    console.debug('[vite]', 'hot updated: /src/main.ts');
+
+    expect(postMessage).not.toHaveBeenCalled();
+    expect(original).toHaveBeenCalledTimes(3);
+  });
+
+  it('Vite 的錯誤與使用者自己的 debug 照常傳給主站', () => {
+    inject();
+    console.error('[vite] Internal Server Error');
+    console.debug('[vite]-like but mine', 1);
+    console.debug('my debug');
+
+    expect(postMessage.mock.calls.map(([data]: unknown[]) => data)).toEqual([
+      expect.objectContaining({ type: 'error', message: '[vite] Internal Server Error' }),
+      expect.objectContaining({ type: 'debug', message: '[vite]-like but mine 1' }),
+      expect.objectContaining({ type: 'debug', message: 'my debug' }),
+    ]);
   });
 
   it.each(PREVIEW_BRIDGE_LEVELS)('console.%s 的內容傳給主站，並照常印在預覽頁自己的 console', level => {
@@ -182,6 +167,33 @@ describe('預覽頁內的橋接腳本', () => {
     );
   });
 
+  it('無法序列化又沒有原型的物件不會讓 console 丟錯：照常印出，並以型別標記傳給主站', () => {
+    const bare = Object.assign(Object.create(null) as Record<string, unknown>, { n: 1n });
+    const original = console.log;
+
+    inject();
+
+    expect(() => console.log(bare)).not.toThrow();
+    expect(original).toHaveBeenCalledExactlyOnceWith(bare);
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ type: 'log', message: '[object Object]' }),
+      PARENT_ORIGIN,
+    );
+  });
+
+  it('以沒有原型的物件 reject 的 Promise 照常回報', () => {
+    const reason = Object.assign(Object.create(null) as Record<string, unknown>, { n: 1n });
+    const event = Object.assign(new Event('unhandledrejection'), { reason });
+
+    inject();
+
+    expect(() => dispatchEvent(event)).not.toThrow();
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith(
+      { source: PREVIEW_BRIDGE_SOURCE, type: 'error', message: 'Uncaught (in promise) [object Object]' },
+      PARENT_ORIGIN,
+    );
+  });
+
   it('另外附上語法上色的 HTML：物件逐行展開，字串、數字、常值與鍵各有 class', () => {
     inject();
     console.log({ id: 1, name: 'vue', tags: [true, null] });
@@ -198,6 +210,45 @@ describe('預覽頁內的橋接腳本', () => {
       }),
       PARENT_ORIGIN,
     );
+  });
+
+  it('Date、RegExp 這類沒有可列舉屬性的內建物件以自己的字串表示呈現，不會變成 {}', () => {
+    const date = new Date(0);
+
+    inject();
+    console.log(date, /a+/g, new Map([[1, 2]]));
+
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        html: [
+          `<span class="def">${String(date)}</span>`,
+          '<span class="def">/a+/g</span>',
+          '<span class="def">[object Map]</span>',
+        ].join(' '),
+      }),
+      PARENT_ORIGIN,
+    );
+  });
+
+  it('物件裡的 Date 也以字串表示呈現', () => {
+    const date = new Date(0);
+
+    inject();
+    console.log({ at: date });
+
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        html: `{\n  <span class="key">at:</span> <span class="def">${String(date)}</span>\n}`,
+      }),
+      PARENT_ORIGIN,
+    );
+  });
+
+  it('空的一般物件與陣列照常呈現成 {} 與 []', () => {
+    inject();
+    console.log({}, [], Object.create(null));
+
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ html: '{} [] {}' }), PARENT_ORIGIN);
   });
 
   it('內容裡的 HTML 標記與鍵名都先跳脫，不會變成真的標記', () => {
@@ -279,6 +330,17 @@ describe('預覽頁內的橋接腳本', () => {
 
     expect(() => console.log('hello')).not.toThrow();
     expect(original).toHaveBeenCalledExactlyOnceWith('hello');
+  });
+
+  it('沒有寫入主站來源的原始腳本不做任何事', () => {
+    const original = console.log;
+
+    vi.stubGlobal('parent', { postMessage });
+    // eslint-disable-next-line sonarjs/code-eval -- 要執行的就是腳本文字本身
+    new Function(clientScript)();
+
+    expect(console.log).toBe(original);
+    expect(addEventListener).not.toHaveBeenCalled();
   });
 
   it('預覽頁不是嵌在主站裡（使用者直接開預覽網址）時不做任何事', () => {

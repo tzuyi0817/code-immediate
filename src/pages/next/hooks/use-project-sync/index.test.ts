@@ -268,6 +268,27 @@ describe('useProjectSync', () => {
       expect(fs.rm).not.toHaveBeenCalled();
     });
 
+    it('終端機建置產生的 dist 不帶回專案', async () => {
+      const { store, attach, changeDisk } = setup();
+
+      await attach();
+      await changeDisk({ ...DISK, 'dist/index.html': 'built', 'dist/assets/index-abc.js': 'bundle' }, 'dist');
+      await settle();
+
+      expect(store.files.map(file => file.path)).toEqual(['index.html', 'src/main.ts']);
+    });
+
+    it('專案自己的 dist 檔案在掃描後仍保留，不會被當成檔案系統刪掉的', async () => {
+      const { store, attach, changeDisk } = setup();
+
+      store.createFile('dist/lib.js', 'lib');
+      await attach();
+      await changeDisk({ ...DISK, 'dist/index.html': 'built' }, 'index.html');
+      await settle();
+
+      expect(store.files).toContainEqual({ path: 'dist/lib.js', content: 'lib' });
+    });
+
     it('node_modules 裡的變動不觸發掃描', async () => {
       const { fs, fake, attach } = setup();
 

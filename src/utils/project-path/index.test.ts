@@ -1,4 +1,13 @@
-import { getAncestors, getBaseName, getDirName, getExtension, isInside, isValidPath, normalizePath } from '.';
+import {
+  EXCLUDED_DIRECTORIES,
+  getAncestors,
+  getBaseName,
+  getDirName,
+  getExtension,
+  isInside,
+  isValidPath,
+  normalizePath,
+} from '.';
 
 describe('normalizePath', () => {
   it.each([
@@ -36,9 +45,16 @@ describe('isValidPath', () => {
     ['控制字元', 'src/ma\nin.ts'],
     ['根目錄的 node_modules', 'node_modules/vue/index.js'],
     ['巢狀的 node_modules', 'src/node_modules'],
+    ['根目錄的 .git', '.git/info/exclude'],
+    ['巢狀的 .git', 'packages/app/.git'],
     ['前後有空白的區段', 'src/ main.ts'],
   ])('拒絕%s', (_label, path) => {
     expect(isValidPath(path)).toBe(false);
+  });
+
+  it.each(EXCLUDED_DIRECTORIES)('同步略過的 %s 不能出現在路徑裡：掃描看不到，建立了也會被當成刪除', name => {
+    expect(isValidPath(name)).toBe(false);
+    expect(isValidPath(`src/${name}/a.ts`)).toBe(false);
   });
 });
 

@@ -10,13 +10,16 @@ vi.mock('@webcontainer/api', () => ({ WebContainer: { boot: vi.fn() } }));
 const files: FileSystemTree = { 'package.json': { file: { contents: '{}' } } };
 /** 與 FAKE_PREVIEW_URL 對應的 port */
 const PREVIEW_PORT = 5173;
+const PREVIEW_SCRIPT = 'console.log("bridge")';
 
 function setup(source: MaybeRefOrGetter<FileSystemTree> = files) {
   const fake = createFakeWebContainer();
 
   vi.mocked(WebContainer.boot).mockResolvedValue(fake.container as unknown as WebContainer);
 
-  const { result, app } = mountComposable(() => useWebContainer({ files: source, previewPort: PREVIEW_PORT }));
+  const { result, app } = mountComposable(() =>
+    useWebContainer({ files: source, previewPort: PREVIEW_PORT, previewScript: PREVIEW_SCRIPT }),
+  );
 
   return { ...fake, ...result, app };
 }
@@ -43,6 +46,40 @@ describe('useWebContainer', () => {
     await start();
 
     expect(container.mount).toHaveBeenCalledExactlyOnceWith({ 'new.js': { file: { contents: '' } } });
+  });
+
+  it('寫入檔案前先設定注入每個預覽頁的腳本，之後啟動的 server 都會帶著它', async () => {
+    const { start, container } = setup();
+
+    await start();
+
+    expect(container.setPreviewScript).toHaveBeenCalledExactlyOnceWith(PREVIEW_SCRIPT);
+    expect(container.setPreviewScript.mock.invocationCallOrder[0]).toBeLessThan(
+      container.mount.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it('沒有提供預覽腳本時不設定', async () => {
+    const fake = createFakeWebContainer();
+
+    vi.mocked(WebContainer.boot).mockResolvedValue(fake.container as unknown as WebContainer);
+
+    const { result } = mountComposable(() => useWebContainer({ files, previewPort: PREVIEW_PORT }));
+
+    await result.start();
+
+    expect(fake.container.setPreviewScript).not.toHaveBeenCalled();
+    expect(fake.container.mount).toHaveBeenCalled();
+  });
+
+  it('預覽腳本設定失敗時不算開機失敗：預覽照常，只是沒有 Console', async () => {
+    const { start, container, status, webContainer } = setup();
+
+    container.setPreviewScript.mockRejectedValueOnce(new Error('not supported'));
+    await start();
+
+    expect(status.value).toBe('starting');
+    expect(webContainer.value).toBe(container);
   });
 
   it('檔案寫入後提供檔案系統', async () => {

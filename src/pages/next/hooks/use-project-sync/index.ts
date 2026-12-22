@@ -4,7 +4,13 @@ import { isString } from '@/utils/check-type';
 import { debounce } from '@/utils/common';
 import { toFileSystemTree } from '@/utils/file-system-tree';
 import { applyFileSystemOperations, diffProjectEntries, type FileSystemOperation } from '@/utils/project-diff';
-import { isIgnoredPath, PROJECT_ROOT, scanProjectEntries, type ScannableFileSystem } from '@/utils/project-scan';
+import {
+  isIgnoredPath,
+  omitBuildOutput,
+  PROJECT_ROOT,
+  scanProjectEntries,
+  type ScannableFileSystem,
+} from '@/utils/project-scan';
 import { toError } from '@/utils/to-error';
 import type { ProjectEntries } from '@/types/project';
 import type { FileSystemTree } from '@webcontainer/api';
@@ -137,7 +143,8 @@ export function useProjectSync({ fileSystem: source }: UseProjectSyncOptions) {
     // 掃描期間檔案系統被換掉（重新開機）時，這份結果已經不代表現在的內容
     if (!scanned || fileSystem !== target || synced !== base) return;
 
-    const operations = diffProjectEntries(base, scanned);
+    // 掃描讀不到建置輸出（dist）：先從基準去掉再比對，專案自己的 dist 檔案才不會被當成刪除
+    const operations = diffProjectEntries(omitBuildOutput(base), scanned);
 
     // 基準與專案套用同一組操作，而不是直接把掃描結果當基準：
     // 專案收不進去的路徑（例如不合法的檔名）兩邊都不會有，才不會被當成「專案刪掉了」而從檔案系統移除

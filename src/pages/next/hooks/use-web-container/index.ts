@@ -13,6 +13,11 @@ interface UseWebContainerOptions {
    * 使用者在終端機自己開的其他 server 開關都與預覽無關。
    */
   previewPort: number;
+  /**
+   * 注入每個預覽頁的腳本（例如 Console 橋接）。由 WebContainer 加進預覽的 HTML 回應，
+   * 不論 server 是怎麼啟動的都會帶著它；設定失敗不影響開機，只是預覽頁沒有這段腳本。
+   */
+  previewScript?: string;
 }
 
 export const LOCKFILE_PATH = 'pnpm-lock.yaml';
@@ -28,7 +33,7 @@ export const LOCKFILE_PATH = 'pnpm-lock.yaml';
  * 預覽網址是 `*.webcontainer.io` 之類的獨立來源，與主站不同源：
  * 父頁面無法直接存取 iframe 的 `contentWindow`，之後的 Console 橋接只能走 `postMessage`。
  */
-export function useWebContainer({ files, previewPort }: UseWebContainerOptions) {
+export function useWebContainer({ files, previewPort, previewScript }: UseWebContainerOptions) {
   const status = ref<WebContainerStatus>('idle');
   const previewUrl = ref<string | null>(null);
   const error = ref<Error | null>(null);
@@ -97,6 +102,10 @@ export function useWebContainer({ files, previewPort }: UseWebContainerOptions) 
       container.on('error', ({ message }) => {
         if (isCurrent()) fail(new Error(message));
       });
+
+      if (previewScript) {
+        guard(await container.setPreviewScript(previewScript).catch(() => {}));
+      }
 
       status.value = 'mounting';
       guard(await container.mount(toValue(files)));

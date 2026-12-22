@@ -1,19 +1,21 @@
 /*
- * 預覽頁內的橋接腳本：由隱藏 Vite 設定裡的 plugin 以 inline script 注入每一頁的 <head> 最前面，
- * 在使用者的程式之前執行，把 console 與未捕捉的錯誤以 postMessage 傳回主站，並執行主站送來的指令。
- * 這個檔案不會被主站執行，只會以文字（?raw）寫進 WebContainer，所以不能 import 任何東西。
+ * 預覽頁內的橋接腳本：主站以 WebContainer 的 setPreviewScript 注入每個預覽頁（不論是哪個指令啟動的 server），
+ * 把 console 與未捕捉的錯誤以 postMessage 傳回主站，並執行主站送來的指令。
+ * 這個檔案不會被主站執行，只會以文字（?raw）交給 WebContainer，所以不能 import 任何東西；
+ * 主站的來源由 createPreviewBridgeScript 替換下面的佔位字串寫入。
  */
 /* eslint-disable no-console -- 這支腳本的工作就是接管 console */
 (() => {
   const host = parent;
-  const parentOrigin = document.currentScript?.dataset.parentOrigin;
+  const parentOrigin = '__CODE_IMMEDIATE_PARENT_ORIGIN__';
 
-  // 使用者直接開預覽網址時沒有主站可以傳
-  if (!parentOrigin || host === globalThis) return;
+  // 來源沒有被寫入（不是經由主站注入的），或使用者直接開預覽網址時沒有主站可以傳
+  if (!/^https?:\/\//u.test(parentOrigin) || host === globalThis) return;
 
   const SOURCE = 'code-immediate-preview';
   const HOST_SOURCE = 'code-immediate-host';
   const LEVELS = ['log', 'info', 'warn', 'error', 'debug'];
+  const VITE_PREFIX = '[vite]';
   /** 物件展開的層數上限；再深的以 {…} 帶過 */
   const MAX_DEPTH = 4;
   /** 值只會放在標籤之間、不會進屬性，所以引號不必跳脫 */
@@ -31,7 +33,16 @@
       return JSON.stringify(value);
     } catch {
       // 循環參照等無法序列化的物件
+      return toPlainString(value);
+    }
+  }
+
+  /** String() 的退路：沒有原型的物件連 String() 都會丟錯，改以型別標記（例如 [object Object]）呈現 */
+  function toPlainString(value) {
+    try {
       return String(value);
+    } catch {
+      return Object.prototype.toString.call(value);
     }
   }
 
@@ -41,6 +52,21 @@
 
   function span(className, text) {
     return `<span class="${className}">${escapeHtml(text)}</span>`;
+  }
+
+  /**
+   * 不逐一展開、直接以文字呈現的物件：Error、DOM 元素，以及 Date、RegExp、Map、URL 這類沒有可列舉自有屬性的內建物件
+   * （照一般物件展開只會得到 {}）。其他物件回傳 null，交給 highlight 展開。
+   */
+  function describeOpaque(value) {
+    if (value instanceof Error) return escapeHtml(format(value));
+
+    if (value instanceof Element) return escapeHtml(value.outerHTML);
+
+    const tag = Object.prototype.toString.call(value);
+    const isBuiltin = !Array.isArray(value) && tag !== '[object Object]' && Object.keys(value).length === 0;
+
+    return isBuiltin ? span('def', String(value)) : null;
   }
 
   /**
@@ -62,9 +88,9 @@
 
     if (typeof value === 'function') return span('def', `ƒ ${value.name || 'anonymous'}()`);
 
-    if (value instanceof Error) return escapeHtml(format(value));
+    const opaque = describeOpaque(value);
 
-    if (value instanceof Element) return escapeHtml(value.outerHTML);
+    if (opaque !== null) return opaque;
 
     if (ancestors.includes(value)) return span('atom', '[Circular]');
 
@@ -105,11 +131,26 @@
     }
   }
 
+  /**
+   * Vite client 的連線與 HMR 狀態（`[vite] connecting...`、`[vite] hot updated: …`）：每次載入與存檔都會印，
+   * 對使用者是雜訊，只留在預覽頁自己的 console。Vite 的 error、warn 仍會傳，那些是使用者需要知道的。
+   */
+  function isViteDebug(level, args) {
+    const [first] = args;
+
+    return (
+      level === 'debug' && (first === VITE_PREFIX || (typeof first === 'string' && first.startsWith(`${VITE_PREFIX} `)))
+    );
+  }
+
   for (const level of LEVELS) {
     const original = console[level];
 
     console[level] = (...args) => {
-      send(level, args.map(format).join(' '), args.map(toHtml).join(' '));
+      if (!isViteDebug(level, args)) {
+        send(level, args.map(format).join(' '), args.map(toHtml).join(' '));
+      }
+
       original.apply(console, args);
     };
   }

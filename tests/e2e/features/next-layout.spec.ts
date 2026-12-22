@@ -63,6 +63,45 @@ test.describe('/next：欄寬拖曳', () => {
     });
   });
 
+  test.describe('矮的視窗', () => {
+    test.use({ viewport: { width: 1280, height: 600 } });
+
+    test('底部面板拖到最低，Console 仍留得住幾行訊息與輸入列，整頁也不會出現捲軸', async ({ page }) => {
+      const nextPage = new NextPage(page);
+      // 由左數起：檔案樹右側、編輯器右側，再來是底部面板上方的分隔線
+      const panelDivider = page.getByTitle('drag').nth(2);
+
+      await nextPage.goto();
+      await expect(nextPage.fileTreeItem('main.js')).toBeVisible();
+      await page.getByRole('tab', { name: 'Console' }).click();
+
+      const box = await panelDivider.boundingBox();
+
+      if (!box) throw new Error('找不到底部面板的分隔線');
+
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, 600, { steps: 10 });
+      await page.mouse.up();
+
+      await expect(page.getByRole('textbox', { name: 'Console command' })).toBeInViewport({ ratio: 1 });
+
+      const output = await page.getByRole('log', { name: 'Console output' }).boundingBox();
+
+      // 至少留得下一行訊息
+      expect(output?.height ?? 0).toBeGreaterThanOrEqual(20);
+
+      const overflowY = await page.evaluate(
+        () => document.documentElement.scrollHeight - document.documentElement.clientHeight,
+      );
+
+      expect(overflowY).toBe(0);
+    });
+  });
+
   test('整頁剛好填滿視窗，最外層不會出現捲軸', async ({ page }) => {
     const nextPage = new NextPage(page);
 
