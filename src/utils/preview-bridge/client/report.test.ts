@@ -113,6 +113,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
 
     beforeEach(() => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'debug').mockImplementation(() => {});
       importModule.mockReset().mockResolvedValue({});
       fetchFile.mockReset().mockImplementation(() => Promise.resolve(script()));
       vi.stubGlobal('parent', { postMessage });
@@ -173,11 +174,13 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
     describe('頁面上有 Vite client 時', () => {
       const client = document.createElement('script');
       const on = vi.fn<(event: string, listener: () => void) => void>();
-      /** Vite 套用熱更新前發出的事件 */
-      const beforeUpdate = () => {
+      /** Vite 收到一次熱更新：先發出事件，再逐一套用；頁面沒載入過的檔案會略過，什麼都不印 */
+      const update = (...applied: string[]) => {
         for (const [event, listener] of on.mock.calls) {
           if (event === 'vite:beforeUpdate') listener();
         }
+
+        for (const path of applied) console.debug('[vite]', `hot updated: ${path}`);
       };
 
       beforeEach(() => {
@@ -203,7 +206,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
       it('之後的熱更新沒有再失敗時，不去載入失敗過的檔案；再失敗的照樣確認，而且只監聽一次', async () => {
         fail('/src/Foo.vue');
         await sleep(0);
-        beforeUpdate();
+        update('/src/Main.vue');
         await notifyWritten();
 
         expect(fetchFile).not.toHaveBeenCalled();
@@ -213,6 +216,44 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
 
         expect(fetchFile).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^\/src\/App\.vue/));
         expect(on).toHaveBeenCalledOnce();
+        expect(isStale()).toBe(true);
+      });
+
+      it.each([
+        ['只有樣式（例如 Tailwind 掃描到檔案變了）', ['/src/style.css']],
+        ['只有元件的樣式', ['/src/Main.vue?vue&type=style&index=0&lang.scss']],
+        ['頁面沒載入過的檔案', []],
+      ])('熱更新沒有重試失敗的檔案時，仍確認它：%s', async (_name, applied) => {
+        fail('/src/App.vue');
+        await sleep(0);
+        update(...applied);
+        await notifyWritten();
+
+        expect(isStale()).toBe(true);
+      });
+
+      it('樣式檔自己寫壞再改對時，熱更新已經套用，不回報需要重新載入', async () => {
+        const style = '/src/Main.vue?vue&type=style&index=0&lang.css';
+
+        fail(style);
+        await sleep(0);
+        update(style);
+        await notifyWritten();
+
+        expect(fetchFile).not.toHaveBeenCalled();
+        expect(isStale()).toBe(false);
+      });
+
+      it('同一次熱更新裡，其他檔案套用成功不會讓失敗的檔案被忘記', async () => {
+        fail('/src/Foo.vue');
+        await sleep(0);
+        update();
+        fail('/src/App.vue');
+        console.debug('[vite]', 'hot updated: /src/App.vue');
+        console.debug('[vite]', 'hot updated: /src/Main.vue');
+        await notifyWritten();
+
+        expect(fetchFile).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^\/src\/App\.vue/));
         expect(isStale()).toBe(true);
       });
 

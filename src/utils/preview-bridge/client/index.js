@@ -27,13 +27,19 @@
   const VUE_HMR_FAILURE = '[HMR] Something went wrong during Vue component hot-reload. Full reload required.';
   /** Vite client 熱更新失敗時以 console.error 印出的訊息，後面接著檔案的路徑 */
   const VITE_UPDATE_FAILED = 'Failed to reload ';
+  /** Vite client 處理完一個檔案的熱更新時以 console.debug 印出的訊息，後面接著檔案的路徑；載入失敗的檔案也會印 */
+  const VITE_UPDATED = 'hot updated: ';
+  /** 樣式檔的路徑，包含 .vue 裡的 style（結尾是 lang.css）；與 Vite 的 CSS_LANGS_RE 相同 */
+  const STYLE_PATH = /\.(?:css|less|sass|scss|styl|stylus|pcss|postcss|sss)(?:$|\?)/u;
   /** Vite 的錯誤遮罩；熱更新接得上時 Vite 會自己拿掉它 */
   const VITE_ERROR_OVERLAY = 'vite-error-overlay';
   /** Vite 注入頁面的 client；設了 base 時路徑前面會多一段，所以只比對結尾 */
   const VITE_CLIENT_SELECTOR = 'script[type="module"][src$="/@vite/client"]';
-  /** 最近一次熱更新失敗的檔案 */
-  const failedUpdates = new Set();
-  /** 是否由 Vite 的事件清掉 failedUpdates；監聽不到時改看錯誤遮罩還在不在 */
+  /** 熱更新失敗的檔案，以及失敗時的 updateCount */
+  const failedUpdates = new Map();
+  /** Vite 送來第幾次熱更新；同一次可能包含多個檔案 */
+  let updateCount = 0;
+  /** 是否監聽到 Vite 的熱更新，由它決定何時忘記 failedUpdates；監聽不到時改看錯誤遮罩還在不在 */
   let isWatchingUpdates = false;
   /**
    * 瀏覽器在 ResizeObserver 的回呼又改變尺寸時發出的通知：只是延到下一個畫格處理，頁面沒有壞。
@@ -205,8 +211,28 @@
     // 完整的訊息：Failed to reload /src/App.vue. This could be due to syntax errors or importing non-existent modules. (see errors above)
     const [path] = text.slice(VITE_UPDATE_FAILED.length).split('. This could be', 1);
 
-    failedUpdates.add(path);
+    failedUpdates.set(path, updateCount);
     void watchUpdates();
+  }
+
+  /**
+   * 頁面套用了新的熱更新後，忘記更早的失敗：再失敗的會重新記下來，沒有的多半是恢復了，或壞的檔案沒有人用了。
+   * 更新的若是不相干的檔案，仍壞著的也會被忘記，這時不會自動恢復。
+   * 樣式的更新只忘記那個樣式檔自己的失敗：Tailwind 這類工具在任何檔案寫入後都會更新樣式，不代表其他檔案恢復了。
+   */
+  function forgetEarlierFailures([prefix, text]) {
+    if (prefix !== VITE_PREFIX || typeof text !== 'string' || !text.startsWith(VITE_UPDATED)) return;
+
+    // 完整的訊息：hot updated: /src/App.vue
+    // 由引入它的檔案以 import.meta.hot.accept 接手時，via 前面是重新載入的檔案，後面是接手的檔案：hot updated: /src/utils.ts via /src/main.ts
+    const [path] = text.slice(VITE_UPDATED.length).split(' via ', 1);
+    const isStyle = STYLE_PATH.test(path);
+
+    for (const [file, failedAt] of failedUpdates) {
+      if (failedAt < updateCount && (!isStyle || file === path)) {
+        failedUpdates.delete(file);
+      }
+    }
   }
 
   /** 專案在 Vite 設定的 base，不含結尾的斜線；沒設或找不到 client 時是空字串 */
@@ -217,7 +243,8 @@
   }
 
   /**
-   * Vite 套用下一次熱更新前就忘記先前的失敗：再失敗的會重新記下來，沒有的就是恢復了，或壞的檔案沒有人用了。
+   * 數 Vite 送來幾次熱更新，用來分辨失敗是這一次還是更早的。收到不代表套用了：
+   * 頁面從沒載入成功過的檔案，Vite 會略過它，也不印任何訊息，所以不能在這裡就忘記先前的失敗。
    * 不以錯誤遮罩判斷，因為使用者可以自己關掉它，專案也可以停用它。
    */
   async function watchUpdates() {
@@ -230,7 +257,9 @@
     try {
       const { createHotContext } = await import(client.src);
 
-      createHotContext(SOURCE).on('vite:beforeUpdate', () => failedUpdates.clear());
+      createHotContext(SOURCE).on('vite:beforeUpdate', () => {
+        updateCount += 1;
+      });
     } catch {
       isWatchingUpdates = false;
     }
@@ -273,7 +302,7 @@
     }
 
     try {
-      const results = await Promise.all([...failedUpdates].map(isSettled));
+      const results = await Promise.all([...failedUpdates.keys()].map(isSettled));
 
       if (failedUpdates.size > 0 && results.every(Boolean)) {
         send('stale', '');
@@ -296,6 +325,7 @@
       }
 
       trackFailedUpdate(args);
+      forgetEarlierFailures(args);
       original.apply(console, args);
     };
   }
