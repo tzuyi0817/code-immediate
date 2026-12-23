@@ -122,7 +122,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
       // eslint-disable-next-line sonarjs/code-eval -- 要執行的就是產生出來的腳本文字本身
       new Function(
         'importModule',
-        createPreviewBridgeScript(PARENT_ORIGIN).replace('import(url)', 'importModule(url)'),
+        createPreviewBridgeScript(PARENT_ORIGIN).replaceAll(/\bimport\((?=url|client)/g, 'importModule('),
       )(importModule);
     });
 
@@ -133,6 +133,17 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
       await notifyWritten();
 
       expect(importModule).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^\/src\/App\.vue\?import&t=\d+$/));
+      expect(isStale()).toBe(true);
+    });
+
+    it('頁面的程式覆寫 fetch 時，仍以原生的 fetch 確認', async () => {
+      const pageFetch = vi.fn(() => Promise.reject(new Error('unexpected request')));
+
+      vi.stubGlobal('fetch', pageFetch);
+      fail('/src/App.vue');
+      await notifyWritten();
+
+      expect(pageFetch).not.toHaveBeenCalled();
       expect(isStale()).toBe(true);
     });
 
@@ -159,7 +170,73 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
       expect(isStale()).toBe(true);
     });
 
-    it('錯誤遮罩已經不在時不去載入失敗過的檔案，之後也不再追它', async () => {
+    describe('頁面上有 Vite client 時', () => {
+      const client = document.createElement('script');
+      const on = vi.fn<(event: string, listener: () => void) => void>();
+      /** Vite 套用熱更新前發出的事件 */
+      const beforeUpdate = () => {
+        for (const [event, listener] of on.mock.calls) {
+          if (event === 'vite:beforeUpdate') listener();
+        }
+      };
+
+      beforeEach(() => {
+        client.type = 'module';
+        client.src = '/@vite/client';
+        document.head.append(client);
+        on.mockReset();
+        importModule.mockImplementation(url =>
+          Promise.resolve(url === client.src ? { createHotContext: () => ({ on }) } : {}),
+        );
+      });
+
+      afterEach(() => client.remove());
+
+      it('使用者關掉錯誤遮罩後，失敗的檔案載得進來時仍回報需要重新載入', async () => {
+        fail('/src/App.vue');
+        overlay.remove();
+        await notifyWritten();
+
+        expect(isStale()).toBe(true);
+      });
+
+      it('之後的熱更新沒有再失敗時，不去載入失敗過的檔案；再失敗的照樣確認，而且只監聽一次', async () => {
+        fail('/src/Foo.vue');
+        await sleep(0);
+        beforeUpdate();
+        await notifyWritten();
+
+        expect(fetchFile).not.toHaveBeenCalled();
+
+        fail('/src/App.vue');
+        await notifyWritten();
+
+        expect(fetchFile).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^\/src\/App\.vue/));
+        expect(on).toHaveBeenCalledOnce();
+        expect(isStale()).toBe(true);
+      });
+
+      it('專案設了 base 時，以帶著 base 的網址確認失敗的檔案', async () => {
+        client.src = '/my-app/@vite/client';
+        fail('/src/App.vue');
+        await notifyWritten();
+
+        expect(fetchFile).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^\/my-app\/src\/App\.vue\?import&/));
+        expect(isStale()).toBe(true);
+      });
+
+      it('載入 Vite client 失敗時，改以錯誤遮罩判斷', async () => {
+        importModule.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        fail('/src/Foo.vue');
+        overlay.remove();
+        await sleep(0);
+        await notifyWritten();
+
+        expect(fetchFile).not.toHaveBeenCalled();
+      });
+    });
+
+    it('頁面上沒有 Vite client 時，錯誤遮罩已經不在就不去載入失敗過的檔案，之後也不再追它', async () => {
       fail('/src/Foo.vue');
       overlay.remove();
       await notifyWritten();

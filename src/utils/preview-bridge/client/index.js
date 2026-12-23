@@ -12,11 +12,13 @@
   // 來源沒有被寫入（不是經由主站注入的），或使用者直接開預覽網址時沒有主站可以傳
   if (!/^https?:\/\//u.test(parentOrigin) || host === globalThis) return;
 
-  // 頁面的程式可能宣告同名的全域變數（例如 const Event = {…}），之後的 instanceof 會丟錯，所以趁頁面的程式執行前先存下來
+  // 頁面的程式可能宣告同名的全域變數（例如 const Event = {…}），之後的 instanceof 會丟錯；也可能包裝或模擬 fetch。
+  // 所以趁頁面的程式執行前先存下來
   const NativeError = Error;
   const NativeEvent = Event;
   const NativeElement = Element;
   const NativeScriptElement = HTMLScriptElement;
+  const nativeFetch = fetch;
   const SOURCE = 'code-immediate-preview';
   const HOST_SOURCE = 'code-immediate-host';
   const LEVELS = ['log', 'info', 'warn', 'error', 'debug'];
@@ -27,8 +29,12 @@
   const VITE_UPDATE_FAILED = 'Failed to reload ';
   /** Vite 的錯誤遮罩；熱更新接得上時 Vite 會自己拿掉它 */
   const VITE_ERROR_OVERLAY = 'vite-error-overlay';
-  /** 熱更新失敗過的檔案；錯誤遮罩還在時才有意義 */
+  /** Vite 注入頁面的 client；設了 base 時路徑前面會多一段，所以只比對結尾 */
+  const VITE_CLIENT_SELECTOR = 'script[type="module"][src$="/@vite/client"]';
+  /** 最近一次熱更新失敗的檔案 */
   const failedUpdates = new Set();
+  /** 是否由 Vite 的事件清掉 failedUpdates；監聽不到時改看錯誤遮罩還在不在 */
+  let isWatchingUpdates = false;
   /**
    * 瀏覽器在 ResizeObserver 的回呼又改變尺寸時發出的通知：只是延到下一個畫格處理，頁面沒有壞。
    * 後半段的文字各版本不同，所以只比對開頭。
@@ -200,6 +206,34 @@
     const [path] = text.slice(VITE_UPDATE_FAILED.length).split('. This could be', 1);
 
     failedUpdates.add(path);
+    void watchUpdates();
+  }
+
+  /** 專案在 Vite 設定的 base，不含結尾的斜線；沒設或找不到 client 時是空字串 */
+  function getBase() {
+    const client = document.querySelector(VITE_CLIENT_SELECTOR);
+
+    return client ? new URL(client.src).pathname.replace(/\/@vite\/client$/u, '') : '';
+  }
+
+  /**
+   * Vite 套用下一次熱更新前就忘記先前的失敗：再失敗的會重新記下來，沒有的就是恢復了，或壞的檔案沒有人用了。
+   * 不以錯誤遮罩判斷，因為使用者可以自己關掉它，專案也可以停用它。
+   */
+  async function watchUpdates() {
+    const client = document.querySelector(VITE_CLIENT_SELECTOR);
+
+    if (isWatchingUpdates || !client) return;
+
+    isWatchingUpdates = true;
+
+    try {
+      const { createHotContext } = await import(client.src);
+
+      createHotContext(SOURCE).on('vite:beforeUpdate', () => failedUpdates.clear());
+    } catch {
+      isWatchingUpdates = false;
+    }
   }
 
   /** 失敗過的檔案是否不再擋住恢復：現在載得進來，或已經不存在（不必再等它，從紀錄移除） */
@@ -207,8 +241,9 @@
     const [file, query] = path.split('?', 2);
     // import 讓 Vite 把 .json、.svg 這類檔案也轉成模組回傳；t 讓瀏覽器不沿用先前載入的結果
     const search = ['import', `t=${Date.now()}`, query].filter(Boolean).join('&');
-    const url = `${file}?${search}`;
-    const { status, ok, headers } = await fetch(url);
+    // Vite 訊息裡的路徑不含 base，不補上會得到 404，被當成檔案已經刪除
+    const url = `${getBase()}${file}?${search}`;
+    const { status, ok, headers } = await nativeFetch(url);
     // 檔案不存在時，Vite 回應 404 或退回首頁的 HTML
     const isMissing = status === 404 || (ok && !headers.get('content-type')?.includes('javascript'));
 
@@ -225,13 +260,13 @@
   }
 
   /**
-   * 熱更新失敗的原因若是引入了從沒載入成功過的檔案，改對後者時 Vite 不會通知頁面，錯誤遮罩會一直留著。
-   * 所以檔案寫入後遮罩還在時，確認失敗的檔案現在載不載得進來：可以就請主站重新載入頁面，
+   * 熱更新失敗的原因若是引入了從沒載入成功過的檔案，改對後者時 Vite 不會通知頁面，畫面會一直停在舊的。
+   * 所以檔案寫入後，確認失敗的檔案現在載不載得進來：可以就請主站重新載入頁面，
    * 仍是壞的就留著目前的畫面與狀態。
    */
   async function checkFailedUpdates() {
-    // 遮罩不在代表已經恢復，或壞的檔案沒有人用了；這時再去載入它，Vite 會把遮罩叫回正常的頁面
-    if (!document.querySelector(VITE_ERROR_OVERLAY)) {
+    // 監聽不到 Vite 的事件時，遮罩不在就當成已經恢復，或壞的檔案沒有人用了；這時再去載入它，Vite 會把遮罩叫回正常的頁面
+    if (!isWatchingUpdates && !document.querySelector(VITE_ERROR_OVERLAY)) {
       failedUpdates.clear();
 
       return;
