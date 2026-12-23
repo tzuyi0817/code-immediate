@@ -14,8 +14,10 @@ import {
   setupNextPage as setup,
   STARTUP_INPUT,
 } from '@/test-utils/next-page';
+import { sleep } from '@/utils/common';
 import { createPreviewBridgeCommand } from '@/utils/preview-bridge';
 import { MIN_PANEL_HEIGHT } from './hooks/use-panel-height';
+import { RELOAD_DELAY } from './hooks/use-preview-recovery';
 
 vi.mock('@webcontainer/api', () => ({ WebContainer: { boot: vi.fn() } }));
 vi.mock('@webcontainer/api/utils', () => ({ reloadPreview: vi.fn(() => Promise.resolve()) }));
@@ -137,6 +139,23 @@ describe('Next 頁面', () => {
       });
     });
 
+    it('出過錯的預覽頁換成新的頁面後，寫入檔案不再重新載入它', async () => {
+      const { emit, webContainer } = setup();
+      const preview = await getPreviewWindow(emit);
+      const store = useProjectStore();
+      const path = store.files[0]?.path ?? '';
+
+      receiveFromPreview(preview, 'crash', '');
+      receiveFromPreview(preview, 'load', '');
+      await sleep(RELOAD_DELAY);
+      store.updateFileContent(path, 'fixed');
+
+      await waitFor(() => expect(webContainer.fs.writeFile).toHaveBeenCalledWith(path, 'fixed'));
+      await sleep(RELOAD_DELAY + 100);
+
+      expect(reloadPreview).not.toHaveBeenCalled();
+    });
+
     it('不是預覽 iframe 送來的訊息不顯示', async () => {
       const { emit, user } = setup();
       const preview = await getPreviewWindow(emit);
@@ -164,6 +183,20 @@ describe('Next 頁面', () => {
         createPreviewBridgeCommand('document.title'),
         FAKE_PREVIEW_URL,
       );
+    });
+
+    it('預覽還沒出現時不能輸入指令，並說明原因；預覽出現後就可以', async () => {
+      const { emit, user } = setup();
+      const panel = await openConsole(user);
+      const commandLine = within(panel).getByRole('textbox', { name: 'Console command' });
+
+      expect(commandLine).toHaveAttribute('readonly');
+      expect(commandLine).toHaveAttribute('placeholder', 'Preview is not running');
+
+      await getPreviewWindow(emit);
+
+      expect(commandLine).not.toHaveAttribute('readonly');
+      expect(commandLine).not.toHaveAttribute('placeholder');
     });
 
     it('Clear 清空訊息', async () => {

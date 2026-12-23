@@ -19,7 +19,8 @@ function setup({ url = PREVIEW_URL as string | null } = {}) {
   const postMessage = vi.spyOn(target, 'postMessage').mockImplementation(() => {});
   const previewUrl = ref(url);
   const onCrash = vi.fn();
-  const { result, app } = mountComposable(() => usePreviewConsole({ frame: () => frame, previewUrl, onCrash }));
+  const onLoad = vi.fn();
+  const { result, app } = mountComposable(() => usePreviewConsole({ frame: () => frame, previewUrl, onCrash, onLoad }));
 
   /** 模擬預覽頁以 postMessage 傳來的訊息；預設來自預覽 iframe 自己 */
   function receive(
@@ -29,7 +30,7 @@ function setup({ url = PREVIEW_URL as string | null } = {}) {
     dispatchEvent(new MessageEvent('message', { data, origin, source }));
   }
 
-  return { ...result, app, frame, target, postMessage, previewUrl, onCrash, receive };
+  return { ...result, app, frame, target, postMessage, previewUrl, onCrash, onLoad, receive };
 }
 
 /** 訊息每個畫格才整批更新一次；測試以假的畫格推進 */
@@ -170,6 +171,22 @@ describe('usePreviewConsole', () => {
     nextFrame();
 
     expect(onCrash).toHaveBeenCalledOnce();
+    expect(messages.value).toEqual([]);
+  });
+
+  it('預覽頁回報新的頁面載入時通知呼叫端，不顯示成訊息；其他視窗送來的不算', () => {
+    const { messages, onCrash, onLoad, receive } = setup();
+
+    receive(bridgeMessage('load', ''), { origin: 'https://evil.test' });
+    receive(bridgeMessage('load', ''), { source: parent });
+
+    expect(onLoad).not.toHaveBeenCalled();
+
+    receive(bridgeMessage('load', ''));
+    nextFrame();
+
+    expect(onLoad).toHaveBeenCalledOnce();
+    expect(onCrash).not.toHaveBeenCalled();
     expect(messages.value).toEqual([]);
   });
 

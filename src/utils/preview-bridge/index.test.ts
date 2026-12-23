@@ -4,6 +4,7 @@ import {
   createPreviewBridgeCommand,
   createPreviewBridgeScript,
   isPreviewCrashReport,
+  isPreviewLoadReport,
   parsePreviewBridgeMessage,
   PREVIEW_BRIDGE_HOST_SOURCE,
   PREVIEW_BRIDGE_LEVELS,
@@ -54,12 +55,15 @@ describe('預覽頁內的橋接腳本', () => {
   /**
    * 像 WebContainer 注入預覽頁那樣執行橋接腳本。
    * 測試環境的 jsdom 不執行 inline script，所以直接執行腳本文字。
+   * 啟動時的載入回報預設先清掉，讓測試只看之後送出的訊息。
    */
-  function inject({ embedded = true } = {}) {
+  function inject({ embedded = true, keepLoadReport = false } = {}) {
     if (embedded) vi.stubGlobal('parent', { postMessage });
 
     // eslint-disable-next-line sonarjs/code-eval -- 要執行的就是產生出來的腳本文字本身
     new Function(createPreviewBridgeScript(PARENT_ORIGIN))();
+
+    if (!keepLoadReport) postMessage.mockClear();
   }
 
   beforeEach(() => {
@@ -85,6 +89,18 @@ describe('預覽頁內的橋接腳本', () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     postMessage.mockReset();
+  });
+
+  it('啟動時先回報新的頁面載入了，之後的出錯才算在這個頁面上', () => {
+    inject({ keepLoadReport: true });
+    dispatchEvent(new ErrorEvent('error', { message: 'Uncaught Error: boom' }));
+
+    const reports = postMessage.mock.calls.map(([data]: unknown[]) => data);
+
+    expect(postMessage.mock.calls[0]?.[1]).toBe(PARENT_ORIGIN);
+    expect(reports.findIndex(isPreviewLoadReport)).toBe(0);
+    expect(reports.filter(isPreviewLoadReport)).toHaveLength(1);
+    expect(reports.findIndex(isPreviewCrashReport)).toBeGreaterThan(0);
   });
 
   it('Vite client 的連線與 HMR 除錯訊息不傳給主站，但照常印在預覽頁自己的 console', () => {
@@ -156,6 +172,61 @@ describe('預覽頁內的橋接腳本', () => {
     );
   });
 
+  it.each(['ResizeObserver loop completed with undelivered notifications.', 'ResizeObserver loop limit exceeded'])(
+    '瀏覽器的通知「%s」不算頁面出過錯，但照樣傳給主站顯示',
+    message => {
+      inject();
+      dispatchEvent(new ErrorEvent('error', { message }));
+
+      expect(postMessage).toHaveBeenCalledExactlyOnceWith(
+        { source: PREVIEW_BRIDGE_SOURCE, type: 'error', message },
+        PARENT_ORIGIN,
+      );
+    },
+  );
+
+  it.each([
+    ['訊息開頭是 Uncaught', { message: 'Uncaught Error: ResizeObserver loop limit exceeded' }],
+    ['訊息沒有前綴，但帶著丟出的值', { message: 'ResizeObserver loop', error: 'ResizeObserver loop' }],
+  ])('使用者自己丟出的錯誤提到 ResizeObserver loop 時，仍算頁面出過錯：%s', (_name, init) => {
+    inject();
+    dispatchEvent(new ErrorEvent('error', init));
+
+    expect(postMessage.mock.calls.some(([data]: unknown[]) => isPreviewCrashReport(data))).toBe(true);
+  });
+
+  it('error 事件的 message 不是字串時，橋接不會自己丟錯，照常回報出過錯', () => {
+    const onError = vi.fn();
+
+    inject();
+    addEventListener('error', onError);
+    dispatchEvent(Object.assign(new Event('error'), { message: { a: 1 } }));
+
+    // 監聽器丟錯會再觸發一次 error 事件
+    expect(onError).toHaveBeenCalledOnce();
+    expect(postMessage.mock.calls.filter(([data]: unknown[]) => isPreviewCrashReport(data))).toHaveLength(1);
+  });
+
+  it.each([
+    ['預覽頁自己的模組（例如 .vue 編譯錯誤）', '<script type="module" src="/src/main.js"></script>', true],
+    ['inline 模組', '<script type="module"></script>', true],
+    ['外部網站的模組', '<script type="module" src="https://cdn.test/lib.js"></script>', false],
+    ['不是模組的腳本', '<script src="/legacy.js"></script>', false],
+    ['圖片', '<img src="/logo.png" alt="">', false],
+  ])('載入失敗時，只有預覽頁自己的模組算頁面出過錯：%s', (_name, html, expected) => {
+    const element = document.createRange().createContextualFragment(html).firstElementChild;
+
+    if (!element) throw new Error('沒有建立元素');
+
+    // jsdom 不會真的載入，直接派送瀏覽器在載入失敗時發出的事件：不冒泡，只有捕獲階段收得到
+    document.head.append(element);
+    onTestFinished(() => element.remove());
+    inject();
+    element.dispatchEvent(new Event('error'));
+
+    expect(postMessage.mock.calls.some(([data]: unknown[]) => isPreviewCrashReport(data))).toBe(expected);
+  });
+
   it('未處理的 Promise rejection 以 error 傳給主站', () => {
     const event = Object.assign(new Event('unhandledrejection'), { reason: 'nope' });
 
@@ -164,6 +235,18 @@ describe('預覽頁內的橋接腳本', () => {
 
     expect(postMessage).toHaveBeenCalledWith(
       { source: PREVIEW_BRIDGE_SOURCE, type: 'error', message: 'Uncaught (in promise) nope' },
+      PARENT_ORIGIN,
+    );
+  });
+
+  it('以 DOM Event reject 的 Promise（例如 img.onerror = reject）顯示事件的種類', () => {
+    const event = Object.assign(new Event('unhandledrejection'), { reason: new Event('error') });
+
+    inject();
+    dispatchEvent(event);
+
+    expect(postMessage).toHaveBeenCalledWith(
+      { source: PREVIEW_BRIDGE_SOURCE, type: 'error', message: 'Uncaught (in promise) Event {type: "error"}' },
       PARENT_ORIGIN,
     );
   });
@@ -485,7 +568,7 @@ describe('預覽頁內的橋接腳本', () => {
   it('預覽頁不是嵌在主站裡（使用者直接開預覽網址）時不做任何事', () => {
     const original = console.log;
 
-    inject({ embedded: false });
+    inject({ embedded: false, keepLoadReport: true });
 
     expect(console.log).toBe(original);
     expect(addEventListener).not.toHaveBeenCalled();

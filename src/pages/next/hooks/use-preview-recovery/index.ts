@@ -22,13 +22,14 @@ export const RELOAD_DELAY = 500;
 export function usePreviewRecovery({ frame, previewUrl }: UsePreviewRecoveryOptions) {
   const scheduleReload = debounce(reload, RELOAD_DELAY);
   let isCrashed = false;
+  /** 復原的頁面在這個時間之前可能還沒接上熱更新，寫入時要再載入一次 */
+  let settledAt = 0;
 
   function reload() {
     const target = toValue(frame);
 
     if (!target) return;
 
-    isCrashed = false;
     void reloadPreview(target);
   }
 
@@ -36,9 +37,18 @@ export function usePreviewRecovery({ frame, previewUrl }: UsePreviewRecoveryOpti
     isCrashed = true;
   }
 
+  /** 新的頁面開始載入，先前頁面的錯誤不算數 */
+  function markLoaded() {
+    if (isCrashed) {
+      settledAt = Date.now() + RELOAD_DELAY;
+    }
+
+    isCrashed = false;
+  }
+
   /** 檔案寫入後呼叫；由寫入觸發而不是出錯當下，錯誤的程式才不會造成無限重載 */
   function recoverAfterWrite() {
-    if (isCrashed) {
+    if (isCrashed || Date.now() < settledAt) {
       scheduleReload();
     }
   }
@@ -47,11 +57,12 @@ export function usePreviewRecovery({ frame, previewUrl }: UsePreviewRecoveryOpti
     () => toValue(previewUrl),
     () => {
       isCrashed = false;
+      settledAt = 0;
       scheduleReload.cancel();
     },
   );
 
   onBeforeUnmount(scheduleReload.cancel);
 
-  return { markCrashed, recoverAfterWrite };
+  return { markCrashed, markLoaded, recoverAfterWrite };
 }

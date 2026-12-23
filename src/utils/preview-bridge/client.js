@@ -18,6 +18,11 @@
   const VITE_PREFIX = '[vite]';
   /** Vue 熱更新失敗時以 console.warn 印出的訊息；錯誤被 Vue 接住，不會觸發 error 事件 */
   const VUE_HMR_FAILURE = '[HMR] Something went wrong during Vue component hot-reload. Full reload required.';
+  /**
+   * 瀏覽器在 ResizeObserver 的回呼又改變尺寸時發出的通知：只是延到下一個畫格處理，頁面沒有壞。
+   * 後半段的文字各版本不同，所以只比對開頭。
+   */
+  const RESIZE_OBSERVER_NOTICE = 'ResizeObserver loop';
   /** 不是使用者加在事件上的欄位：瀏覽器的 isTrusted，以及 Vue 執行處理函式時加上的欄位 */
   const BUILTIN_EVENT_KEYS = new Set(['isTrusted', '_vts', '_stopped', 'stopImmediatePropagation']);
   /** 物件展開的層數上限；再深的以 {…} 帶過 */
@@ -41,6 +46,10 @@
   function toText(value) {
     if (value instanceof Error) {
       return value.stack || `${value.name}: ${value.message}`;
+    }
+
+    if (isPlainEvent(value)) {
+      return `${value.constructor?.name || 'Event'} {type: ${JSON.stringify(value.type)}}`;
     }
 
     if (typeof value !== 'object' || value === null) return String(value);
@@ -85,9 +94,7 @@
 
     if (value instanceof Element) return escapeHtml(value.outerHTML);
 
-    if (isPlainEvent(value)) {
-      return span('def', `${value.constructor?.name || 'Event'} {type: ${JSON.stringify(value.type)}}`);
-    }
+    if (isPlainEvent(value)) return span('def', format(value));
 
     const tag = Object.prototype.toString.call(value);
     const isBuiltin = !Array.isArray(value) && tag !== '[object Object]' && Object.keys(value).length === 0;
@@ -190,10 +197,32 @@
     };
   }
 
+  // 新的頁面開始了：主站收到後才忘記先前的出錯。舊頁面卸載前可能還在回報，由主站自己判斷時機會誤認成新頁面的
+  send('load', '');
+
   addEventListener('error', event => {
-    send('error', event.message || format(event.error));
-    reportCrash();
+    const { message, error } = event;
+    // 通知不帶 error；使用者丟出的值即使訊息相同也有。message 可能被使用者自己發出的事件放進任何值
+    const isNotice = !error && typeof message === 'string' && message.startsWith(RESIZE_OBSERVER_NOTICE);
+
+    send('error', message || format(error));
+
+    if (!isNotice) {
+      reportCrash();
+    }
   });
+
+  // 模組載入失敗（例如啟動時 .vue 就有編譯錯誤）：從沒載入成功過的檔案，改對後 Vite 不會通知頁面，要由主站重新載入。
+  // 這種 error 事件不冒泡，只有捕獲階段收得到；不是模組的腳本與外部網站的模組不經過 Vite，重新載入也救不回來，所以不算
+  addEventListener(
+    'error',
+    ({ target }) => {
+      if (!(target instanceof HTMLScriptElement) || target.type !== 'module') return;
+
+      if (!target.src || target.src.startsWith(`${location.origin}/`)) reportCrash();
+    },
+    true,
+  );
 
   addEventListener('unhandledrejection', event => {
     send('error', `Uncaught (in promise) ${format(event.reason)}`);

@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { nextTick, ref, useTemplateRef, watch } from 'vue';
+import { isImeKey } from '@/utils/keyboard';
 import type { ConsoleMessage } from './types';
 
 interface Props {
   /** 要呈現的訊息，由舊到新；訊息從哪裡來由使用端決定。有變動時傳入新的陣列，既有的訊息沿用同一個物件 */
   messages: readonly ConsoleMessage[];
+  /** 目前不能執行指令的原因；有值時輸入列唯讀並顯示它，沒有值就能輸入 */
+  disabledReason?: string;
 }
 
 interface Emits {
@@ -17,7 +20,7 @@ const STYLED_TYPES = new Set(['echo', 'log', 'warn', 'error']);
 
 defineOptions({ name: 'ConsoleView' });
 
-const { messages } = defineProps<Props>();
+const { messages, disabledReason } = defineProps<Props>();
 const emit = defineEmits<Emits>();
 const scrollerRef = useTemplateRef<HTMLDivElement>('scroller');
 const command = ref('');
@@ -40,7 +43,9 @@ function messageClasses(type: string) {
   return ['console-message', { [type]: STYLED_TYPES.has(type) }];
 }
 
-function submitCommand() {
+function submitCommand(event: KeyboardEvent) {
+  if (disabledReason || isImeKey(event)) return;
+
   emit('command', command.value.trim());
   command.value = '';
 }
@@ -94,8 +99,10 @@ defineExpose({ scrollToBottom });
       <textarea
         v-model="command"
         aria-label="Console command"
-        class="flex-1 bg-transparent font-mono text-sm text-gray-300 focus:outline-none"
+        class="flex-1 bg-transparent font-mono text-sm text-gray-300 placeholder:text-gray-400 focus:outline-none"
         rows="1"
+        :readonly="Boolean(disabledReason)"
+        :placeholder="disabledReason"
         @keydown.enter.prevent="submitCommand"
       ></textarea>
     </div>

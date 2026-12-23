@@ -42,6 +42,8 @@ const STATUS_HINTS: Partial<Record<WebContainerStatus, string>> = {
  * 預覽用平台自己的指令啟動，不經過 `scripts.dev`：使用者改了 scripts 也不影響預覽。
  */
 const STARTUP_COMMAND = `pnpm install && ${PREVIEW_COMMAND}`;
+/** Console 的指令在預覽頁裡執行，沒有預覽時不能輸入 */
+const COMMAND_DISABLED_REASON = 'Preview is not running';
 const WIDTH_UNIT = 'vw';
 /** 每一欄至少保留的寬度（vw） */
 const MIN_COLUMN_WIDTH = 10;
@@ -72,14 +74,14 @@ const { status, previewUrl, error, lockfile, fileSystem, webContainer, start, re
 });
 const { status: draftStatus, restore: restoreDraft } = useProjectDraft();
 const previewFrameRef = useTemplateRef<HTMLIFrameElement>('previewFrame');
-const { markCrashed, recoverAfterWrite } = usePreviewRecovery({ frame: previewFrameRef, previewUrl });
+const { markCrashed, markLoaded, recoverAfterWrite } = usePreviewRecovery({ frame: previewFrameRef, previewUrl });
 const { error: syncError, takeSnapshot, adoptFile } = useProjectSync({ fileSystem, onWritten: recoverAfterWrite });
 const consoleViewRef = useTemplateRef('consoleView');
 const {
   messages: consoleMessages,
   sendCommand,
   clear: clearConsole,
-} = usePreviewConsole({ frame: previewFrameRef, previewUrl, onCrash: markCrashed });
+} = usePreviewConsole({ frame: previewFrameRef, previewUrl, onCrash: markCrashed, onLoad: markLoaded });
 /** 草稿還原完、專案內容確定之後才能切換樣板，否則還原會把剛選的樣板蓋掉 */
 const isProjectReady = ref(false);
 
@@ -244,7 +246,7 @@ onMounted(async () => {
               title="Preview"
               data-testid="preview-frame"
               allow="cross-origin-isolated"
-              :class="['w-full flex-1 border-0 bg-white', { 'pointer-events-none': flagStore.isStartDrag }]"
+              :class="['min-h-0 w-full flex-1 border-0 bg-white', { 'pointer-events-none': flagStore.isStartDrag }]"
             ></iframe>
 
             <div
@@ -307,6 +309,7 @@ onMounted(async () => {
                   ref="consoleView"
                   class="flex-1"
                   :messages="consoleMessages"
+                  :disabled-reason="previewUrl ? undefined : COMMAND_DISABLED_REASON"
                   @command="sendCommand"
                 />
               </div>

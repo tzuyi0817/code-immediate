@@ -1,5 +1,5 @@
 import userEvent from '@testing-library/user-event';
-import { screen } from '@testing-library/vue';
+import { fireEvent, screen } from '@testing-library/vue';
 import { ConsoleView, type ConsoleMessage } from '@/components/common';
 import { renderComponent } from '@/test-utils/render';
 import { registerIcons } from '@/utils/register-icons';
@@ -64,6 +64,46 @@ describe('ConsoleView 元件', () => {
 
     expect(emitted('command')).toEqual([['console.log(123)']]);
     expect(commandLine).toHaveValue('');
+  });
+
+  // user-event 不支援輸入法組字，以 fireEvent 派送組字中的按鍵
+  it.each([
+    ['組字中', { isComposing: true }],
+    ['Safari 剛結束組字', { keyCode: 229 }],
+  ])('輸入法選字時按 Enter 不送出指令，也保留輸入的內容：%s', async (_name, init) => {
+    const { emitted } = renderView();
+    const commandLine = screen.getByRole('textbox');
+
+    await userEvent.type(commandLine, '測試');
+    await fireEvent.keyDown(commandLine, { key: 'Enter', ...init });
+
+    expect(emitted('command')).toBeUndefined();
+    expect(commandLine).toHaveValue('測試');
+
+    await userEvent.type(commandLine, '{enter}');
+
+    expect(emitted('command')).toEqual([['測試']]);
+  });
+
+  it('有不能執行指令的原因時，輸入列唯讀並顯示原因，已輸入的內容留著；原因消失後恢復', async () => {
+    const reason = 'Preview is not running';
+    const { emitted, rerender } = renderView();
+    const commandLine = screen.getByRole('textbox');
+
+    await userEvent.type(commandLine, 'draft');
+    await rerender({ disabledReason: reason });
+    await userEvent.type(commandLine, ' more{enter}');
+
+    expect(commandLine).toHaveAttribute('readonly');
+    expect(commandLine).toHaveAttribute('placeholder', reason);
+    expect(commandLine).toHaveValue('draft');
+    expect(emitted('command')).toBeUndefined();
+
+    await rerender({ disabledReason: undefined });
+    await userEvent.type(commandLine, '{enter}');
+
+    expect(commandLine).not.toHaveAttribute('readonly');
+    expect(emitted('command')).toEqual([['draft']]);
   });
 
   it('新增訊息後捲動到最底', async () => {

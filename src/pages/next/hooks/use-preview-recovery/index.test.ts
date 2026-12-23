@@ -24,7 +24,7 @@ describe('usePreviewRecovery', () => {
   });
 
   it('出過錯後，下一次寫入檔案等 Vite 更新完才重新載入，而且只載入一次', () => {
-    const { frame, markCrashed, recoverAfterWrite } = setup();
+    const { frame, markCrashed, markLoaded, recoverAfterWrite } = setup();
 
     markCrashed();
     vi.advanceTimersByTime(RELOAD_DELAY);
@@ -40,6 +40,8 @@ describe('usePreviewRecovery', () => {
 
     expect(reloadPreview).toHaveBeenCalledExactlyOnceWith(frame.value);
 
+    markLoaded();
+    vi.advanceTimersByTime(RELOAD_DELAY);
     recoverAfterWrite();
     vi.advanceTimersByTime(RELOAD_DELAY);
 
@@ -53,6 +55,53 @@ describe('usePreviewRecovery', () => {
     vi.advanceTimersByTime(RELOAD_DELAY);
 
     expect(reloadPreview).not.toHaveBeenCalled();
+  });
+
+  it('重新載入期間舊頁面還在出錯時，新頁面載入後的寫入不再重新載入', () => {
+    const { markCrashed, markLoaded, recoverAfterWrite } = setup();
+
+    markCrashed();
+    recoverAfterWrite();
+    vi.advanceTimersByTime(RELOAD_DELAY);
+    markCrashed();
+    markLoaded();
+    vi.advanceTimersByTime(RELOAD_DELAY);
+    recoverAfterWrite();
+    vi.advanceTimersByTime(RELOAD_DELAY);
+
+    expect(reloadPreview).toHaveBeenCalledOnce();
+  });
+
+  it('復原的頁面剛載入時又寫入，可能收不到熱更新，所以再載入一次，但不會一直延續', () => {
+    const { markCrashed, markLoaded, recoverAfterWrite } = setup();
+
+    markCrashed();
+    markLoaded();
+    vi.advanceTimersByTime(RELOAD_DELAY - 1);
+    recoverAfterWrite();
+    vi.advanceTimersByTime(RELOAD_DELAY);
+
+    expect(reloadPreview).toHaveBeenCalledOnce();
+
+    // 這次載入前頁面是正常的，剛載入時的寫入交給熱更新
+    markLoaded();
+    recoverAfterWrite();
+    vi.advanceTimersByTime(RELOAD_DELAY);
+
+    expect(reloadPreview).toHaveBeenCalledOnce();
+  });
+
+  it('重新載入期間又寫入時，新頁面可能載到修改前的內容，所以再載入一次', () => {
+    const { markCrashed, markLoaded, recoverAfterWrite } = setup();
+
+    markCrashed();
+    recoverAfterWrite();
+    vi.advanceTimersByTime(RELOAD_DELAY);
+    recoverAfterWrite();
+    markLoaded();
+    vi.advanceTimersByTime(RELOAD_DELAY);
+
+    expect(reloadPreview).toHaveBeenCalledTimes(2);
   });
 
   it('連續寫入時從最後一次開始等，不會載入到一半的內容', () => {
@@ -88,6 +137,19 @@ describe('usePreviewRecovery', () => {
 
     markCrashed();
     recoverAfterWrite();
+    previewUrl.value = 'https://b.test/';
+    await nextTick();
+    recoverAfterWrite();
+    vi.advanceTimersByTime(RELOAD_DELAY);
+
+    expect(reloadPreview).not.toHaveBeenCalled();
+  });
+
+  it('復原的頁面剛載入就換了預覽網址時，之後的寫入不重新載入', async () => {
+    const { previewUrl, markCrashed, markLoaded, recoverAfterWrite } = setup();
+
+    markCrashed();
+    markLoaded();
     previewUrl.value = 'https://b.test/';
     await nextTick();
     recoverAfterWrite();
