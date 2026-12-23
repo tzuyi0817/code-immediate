@@ -3,6 +3,7 @@ import {
   createPreviewBridgeCommand,
   isPreviewCrashReport,
   isPreviewLoadReport,
+  isPreviewStaleReport,
   parsePreviewBridgeMessage,
   sanitizeConsoleHtml,
   type PreviewBridgeMessage,
@@ -18,6 +19,8 @@ interface UsePreviewConsoleOptions {
   onCrash?: () => void;
   /** 預覽頁回報新的頁面開始載入時呼叫 */
   onLoad?: () => void;
+  /** 預覽頁回報熱更新接不上、需要重新載入時呼叫 */
+  onStale?: () => void;
 }
 
 /** 保留的訊息數量上限；預覽頁在迴圈裡狂印時，主站不會跟著被拖垮 */
@@ -33,7 +36,7 @@ export const MAX_CONSOLE_MESSAGES = 1000;
  * 收到的訊息先存著，每個畫格才整批更新一次：預覽頁在迴圈裡印幾千則時，
  * 主站只重繪一次，而不是每則各一次。
  */
-export function usePreviewConsole({ frame, previewUrl, onCrash, onLoad }: UsePreviewConsoleOptions) {
+export function usePreviewConsole({ frame, previewUrl, onCrash, onLoad, onStale }: UsePreviewConsoleOptions) {
   const messages = shallowRef<ConsoleMessage[]>([]);
   /** 這個畫格內收到、還沒顯示的訊息；每則訊息都會經過這裡，所以就地增減而不是每次複製 */
   let pending: PreviewBridgeMessage[] = [];
@@ -62,6 +65,12 @@ export function usePreviewConsole({ frame, previewUrl, onCrash, onLoad }: UsePre
 
     if (isPreviewLoadReport(event.data)) {
       onLoad?.();
+
+      return;
+    }
+
+    if (isPreviewStaleReport(event.data)) {
+      onStale?.();
 
       return;
     }

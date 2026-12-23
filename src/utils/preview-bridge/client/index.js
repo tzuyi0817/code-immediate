@@ -12,12 +12,23 @@
   // 來源沒有被寫入（不是經由主站注入的），或使用者直接開預覽網址時沒有主站可以傳
   if (!/^https?:\/\//u.test(parentOrigin) || host === globalThis) return;
 
+  // 頁面的程式可能宣告同名的全域變數（例如 const Event = {…}），之後的 instanceof 會丟錯，所以趁頁面的程式執行前先存下來
+  const NativeError = Error;
+  const NativeEvent = Event;
+  const NativeElement = Element;
+  const NativeScriptElement = HTMLScriptElement;
   const SOURCE = 'code-immediate-preview';
   const HOST_SOURCE = 'code-immediate-host';
   const LEVELS = ['log', 'info', 'warn', 'error', 'debug'];
   const VITE_PREFIX = '[vite]';
   /** Vue 熱更新失敗時以 console.warn 印出的訊息；錯誤被 Vue 接住，不會觸發 error 事件 */
   const VUE_HMR_FAILURE = '[HMR] Something went wrong during Vue component hot-reload. Full reload required.';
+  /** Vite client 熱更新失敗時以 console.error 印出的訊息，後面接著檔案的路徑 */
+  const VITE_UPDATE_FAILED = 'Failed to reload ';
+  /** Vite 的錯誤遮罩；熱更新接得上時 Vite 會自己拿掉它 */
+  const VITE_ERROR_OVERLAY = 'vite-error-overlay';
+  /** 熱更新失敗過的檔案；錯誤遮罩還在時才有意義 */
+  const failedUpdates = new Set();
   /**
    * 瀏覽器在 ResizeObserver 的回呼又改變尺寸時發出的通知：只是延到下一個畫格處理，頁面沒有壞。
    * 後半段的文字各版本不同，所以只比對開頭。
@@ -44,7 +55,7 @@
   }
 
   function toText(value) {
-    if (value instanceof Error) {
+    if (value instanceof NativeError) {
       return value.stack || `${value.name}: ${value.message}`;
     }
 
@@ -81,7 +92,7 @@
 
   /** 沒有自訂欄位的 DOM Event：type、target 等都在原型上，展開只看得到 isTrusted */
   function isPlainEvent(value) {
-    return value instanceof Event && Object.keys(value).every(key => BUILTIN_EVENT_KEYS.has(key));
+    return value instanceof NativeEvent && Object.keys(value).every(key => BUILTIN_EVENT_KEYS.has(key));
   }
 
   /**
@@ -90,9 +101,9 @@
    * 其他物件回傳 null，交給 highlight 展開。
    */
   function describeOpaque(value) {
-    if (value instanceof Error) return escapeHtml(format(value));
+    if (value instanceof NativeError) return escapeHtml(format(value));
 
-    if (value instanceof Element) return escapeHtml(value.outerHTML);
+    if (value instanceof NativeElement) return escapeHtml(value.outerHTML);
 
     if (isPlainEvent(value)) return span('def', format(value));
 
@@ -181,6 +192,62 @@
     send('crash', '');
   }
 
+  /** 記下熱更新失敗的檔案；頁面沒有壞，改對那個檔案後熱更新通常接得回來 */
+  function trackFailedUpdate([prefix, text]) {
+    if (prefix !== VITE_PREFIX || typeof text !== 'string' || !text.startsWith(VITE_UPDATE_FAILED)) return;
+
+    // 完整的訊息：Failed to reload /src/App.vue. This could be due to syntax errors or importing non-existent modules. (see errors above)
+    const [path] = text.slice(VITE_UPDATE_FAILED.length).split('. This could be', 1);
+
+    failedUpdates.add(path);
+  }
+
+  /** 失敗過的檔案是否不再擋住恢復：現在載得進來，或已經不存在（不必再等它，從紀錄移除） */
+  async function isSettled(path) {
+    const [file, query] = path.split('?', 2);
+    // import 讓 Vite 把 .json、.svg 這類檔案也轉成模組回傳；t 讓瀏覽器不沿用先前載入的結果
+    const search = ['import', `t=${Date.now()}`, query].filter(Boolean).join('&');
+    const url = `${file}?${search}`;
+    const { status, ok, headers } = await fetch(url);
+    // 檔案不存在時，Vite 回應 404 或退回首頁的 HTML
+    const isMissing = status === 404 || (ok && !headers.get('content-type')?.includes('javascript'));
+
+    if (isMissing) {
+      failedUpdates.delete(path);
+
+      return true;
+    }
+
+    // 引入的檔案壞了，檔案自己仍會回應 200，要實際載入才知道
+    if (ok) await import(url);
+
+    return ok;
+  }
+
+  /**
+   * 熱更新失敗的原因若是引入了從沒載入成功過的檔案，改對後者時 Vite 不會通知頁面，錯誤遮罩會一直留著。
+   * 所以檔案寫入後遮罩還在時，確認失敗的檔案現在載不載得進來：可以就請主站重新載入頁面，
+   * 仍是壞的就留著目前的畫面與狀態。
+   */
+  async function checkFailedUpdates() {
+    // 遮罩不在代表已經恢復，或壞的檔案沒有人用了；這時再去載入它，Vite 會把遮罩叫回正常的頁面
+    if (!document.querySelector(VITE_ERROR_OVERLAY)) {
+      failedUpdates.clear();
+
+      return;
+    }
+
+    try {
+      const results = await Promise.all([...failedUpdates].map(isSettled));
+
+      if (failedUpdates.size > 0 && results.every(Boolean)) {
+        send('stale', '');
+      }
+    } catch {
+      // 引入的檔案仍是壞的，等下一次寫入再確認
+    }
+  }
+
   for (const level of LEVELS) {
     const original = console[level];
 
@@ -193,6 +260,7 @@
         reportCrash();
       }
 
+      trackFailedUpdate(args);
       original.apply(console, args);
     };
   }
@@ -217,7 +285,7 @@
   addEventListener(
     'error',
     ({ target }) => {
-      if (!(target instanceof HTMLScriptElement) || target.type !== 'module') return;
+      if (!(target instanceof NativeScriptElement) || target.type !== 'module') return;
 
       if (!target.src || target.src.startsWith(`${location.origin}/`)) reportCrash();
     },
@@ -253,7 +321,15 @@
 
     const { source, type, value } = event.data ?? {};
 
-    if (source !== HOST_SOURCE || type !== 'command' || typeof value !== 'string') return;
+    if (source !== HOST_SOURCE) return;
+
+    if (type === 'written') {
+      void checkFailedUpdates();
+
+      return;
+    }
+
+    if (type !== 'command' || typeof value !== 'string') return;
 
     send('echo', value);
 

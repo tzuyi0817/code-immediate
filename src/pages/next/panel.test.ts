@@ -14,10 +14,10 @@ import {
   setupNextPage as setup,
   STARTUP_INPUT,
 } from '@/test-utils/next-page';
-import { sleep } from '@/utils/common';
 import { createPreviewBridgeCommand } from '@/utils/preview-bridge';
 import { MIN_PANEL_HEIGHT } from './hooks/use-panel-height';
 import { RELOAD_DELAY } from './hooks/use-preview-recovery';
+import { SYNC_DELAY } from './hooks/use-project-sync';
 
 vi.mock('@webcontainer/api', () => ({ WebContainer: { boot: vi.fn() } }));
 vi.mock('@webcontainer/api/utils', () => ({ reloadPreview: vi.fn(() => Promise.resolve()) }));
@@ -32,6 +32,7 @@ vi.mock('@/utils/project-draft', async importOriginal => ({
 
 describe('Next 頁面', () => {
   afterEach(() => {
+    vi.useRealTimers();
     resetNextPage();
   });
 
@@ -131,12 +132,16 @@ describe('Next 頁面', () => {
       const preview = await getPreviewWindow(emit);
       const store = useProjectStore();
 
+      vi.useFakeTimers();
       receiveFromPreview(preview, 'crash', '');
       store.updateFileContent(store.files[0]?.path ?? '', 'fixed');
+      await vi.advanceTimersByTimeAsync(SYNC_DELAY + RELOAD_DELAY - 1);
 
-      await waitFor(() => expect(reloadPreview).toHaveBeenCalledExactlyOnceWith(screen.getByTestId('preview-frame')), {
-        timeout: 3000,
-      });
+      expect(reloadPreview).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(reloadPreview).toHaveBeenCalledExactlyOnceWith(screen.getByTestId('preview-frame'));
     });
 
     it('出過錯的預覽頁換成新的頁面後，寫入檔案不再重新載入它', async () => {
@@ -145,15 +150,27 @@ describe('Next 頁面', () => {
       const store = useProjectStore();
       const path = store.files[0]?.path ?? '';
 
+      vi.useFakeTimers();
       receiveFromPreview(preview, 'crash', '');
       receiveFromPreview(preview, 'load', '');
-      await sleep(RELOAD_DELAY);
+      await vi.advanceTimersByTimeAsync(RELOAD_DELAY);
       store.updateFileContent(path, 'fixed');
+      await vi.advanceTimersByTimeAsync(SYNC_DELAY);
 
-      await waitFor(() => expect(webContainer.fs.writeFile).toHaveBeenCalledWith(path, 'fixed'));
-      await sleep(RELOAD_DELAY + 100);
+      expect(webContainer.fs.writeFile).toHaveBeenCalledWith(path, 'fixed');
+
+      await vi.advanceTimersByTimeAsync(RELOAD_DELAY);
 
       expect(reloadPreview).not.toHaveBeenCalled();
+    });
+
+    it('預覽頁回報熱更新接不上時重新載入它', async () => {
+      const { emit } = setup();
+      const preview = await getPreviewWindow(emit);
+
+      receiveFromPreview(preview, 'stale', '');
+
+      expect(reloadPreview).toHaveBeenCalledOnce();
     });
 
     it('不是預覽 iframe 送來的訊息不顯示', async () => {
@@ -191,12 +208,12 @@ describe('Next 頁面', () => {
       const commandLine = within(panel).getByRole('textbox', { name: 'Console command' });
 
       expect(commandLine).toHaveAttribute('readonly');
-      expect(commandLine).toHaveAttribute('placeholder', 'Preview is not running');
+      expect(within(panel).getByText('Preview is not running')).toBeVisible();
 
       await getPreviewWindow(emit);
 
       expect(commandLine).not.toHaveAttribute('readonly');
-      expect(commandLine).not.toHaveAttribute('placeholder');
+      expect(within(panel).queryByText('Preview is not running')).not.toBeInTheDocument();
     });
 
     it('Clear 清空訊息', async () => {

@@ -20,7 +20,10 @@ function setup({ url = PREVIEW_URL as string | null } = {}) {
   const previewUrl = ref(url);
   const onCrash = vi.fn();
   const onLoad = vi.fn();
-  const { result, app } = mountComposable(() => usePreviewConsole({ frame: () => frame, previewUrl, onCrash, onLoad }));
+  const onStale = vi.fn();
+  const { result, app } = mountComposable(() =>
+    usePreviewConsole({ frame: () => frame, previewUrl, onCrash, onLoad, onStale }),
+  );
 
   /** 模擬預覽頁以 postMessage 傳來的訊息；預設來自預覽 iframe 自己 */
   function receive(
@@ -30,7 +33,7 @@ function setup({ url = PREVIEW_URL as string | null } = {}) {
     dispatchEvent(new MessageEvent('message', { data, origin, source }));
   }
 
-  return { ...result, app, frame, target, postMessage, previewUrl, onCrash, onLoad, receive };
+  return { ...result, app, frame, target, postMessage, previewUrl, onCrash, onLoad, onStale, receive };
 }
 
 /** 訊息每個畫格才整批更新一次；測試以假的畫格推進 */
@@ -187,6 +190,20 @@ describe('usePreviewConsole', () => {
 
     expect(onLoad).toHaveBeenCalledOnce();
     expect(onCrash).not.toHaveBeenCalled();
+    expect(messages.value).toEqual([]);
+  });
+
+  it('預覽頁回報需要重新載入時通知呼叫端，不顯示成訊息；其他視窗送來的不算', () => {
+    const { messages, onStale, receive } = setup();
+
+    receive(bridgeMessage('stale', ''), { source: parent });
+
+    expect(onStale).not.toHaveBeenCalled();
+
+    receive(bridgeMessage('stale', ''));
+    nextFrame();
+
+    expect(onStale).toHaveBeenCalledOnce();
     expect(messages.value).toEqual([]);
   });
 

@@ -74,14 +74,25 @@ const { status, previewUrl, error, lockfile, fileSystem, webContainer, start, re
 });
 const { status: draftStatus, restore: restoreDraft } = useProjectDraft();
 const previewFrameRef = useTemplateRef<HTMLIFrameElement>('previewFrame');
-const { markCrashed, markLoaded, recoverAfterWrite } = usePreviewRecovery({ frame: previewFrameRef, previewUrl });
+const {
+  reload: reloadPreviewPage,
+  markCrashed,
+  markLoaded,
+  recoverAfterWrite,
+} = usePreviewRecovery({ frame: previewFrameRef, previewUrl });
 const { error: syncError, takeSnapshot, adoptFile } = useProjectSync({ fileSystem, onWritten: recoverAfterWrite });
 const consoleViewRef = useTemplateRef('consoleView');
 const {
   messages: consoleMessages,
   sendCommand,
   clear: clearConsole,
-} = usePreviewConsole({ frame: previewFrameRef, previewUrl, onCrash: markCrashed, onLoad: markLoaded });
+} = usePreviewConsole({
+  frame: previewFrameRef,
+  previewUrl,
+  onCrash: markCrashed,
+  onLoad: markLoaded,
+  onStale: reloadPreviewPage,
+});
 /** 草稿還原完、專案內容確定之後才能切換樣板，否則還原會把剛選的樣板蓋掉 */
 const isProjectReady = ref(false);
 

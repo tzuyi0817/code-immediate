@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, useTemplateRef, watch } from 'vue';
+import { nextTick, ref, useId, useTemplateRef, watch } from 'vue';
 import { isImeKey } from '@/utils/keyboard';
 import type { ConsoleMessage } from './types';
 
@@ -24,6 +24,7 @@ const { messages, disabledReason } = defineProps<Props>();
 const emit = defineEmits<Emits>();
 const scrollerRef = useTemplateRef<HTMLDivElement>('scroller');
 const command = ref('');
+const disabledReasonId = useId();
 /**
  * 每則訊息的 key：以物件本身認，而不是它在陣列裡的位置。
  * 使用端汰換最舊的訊息時，留下的訊息沿用原本的元素，不必整份重新產生。
@@ -94,17 +95,36 @@ defineExpose({ scrollToBottom });
         icon="fa-solid fa-angle-down"
         aria-label="fa-angle-down"
         :aria-hidden="false"
-        class="rotate-270 px-2 text-xs text-gray-300"
+        :class="['rotate-270 px-2 text-xs transition-colors', disabledReason ? 'text-gray-500' : 'text-gray-300']"
       />
       <textarea
         v-model="command"
         aria-label="Console command"
-        class="flex-1 bg-transparent font-mono text-sm text-gray-300 placeholder:text-gray-400 focus:outline-none"
+        :class="[
+          'min-w-0 flex-1 resize-none bg-transparent font-mono text-sm transition-colors focus:outline-none',
+          disabledReason ? 'cursor-default text-gray-400' : 'text-gray-300',
+        ]"
         rows="1"
         :readonly="Boolean(disabledReason)"
-        :placeholder="disabledReason"
+        :aria-describedby="disabledReason ? disabledReasonId : undefined"
         @keydown.enter.prevent="submitCommand"
       ></textarea>
+
+      <span
+        v-if="disabledReason"
+        class="ml-2 flex h-5 max-w-1/2 shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2 text-xs text-gray-300"
+        :title="disabledReason"
+      >
+        <span
+          aria-hidden="true"
+          class="size-1.5 shrink-0 rounded-full bg-amber-400"
+        ></span>
+        <span
+          :id="disabledReasonId"
+          class="truncate"
+          >{{ disabledReason }}</span
+        >
+      </span>
     </div>
   </div>
 </template>

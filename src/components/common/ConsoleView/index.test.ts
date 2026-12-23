@@ -95,7 +95,9 @@ describe('ConsoleView 元件', () => {
     await userEvent.type(commandLine, ' more{enter}');
 
     expect(commandLine).toHaveAttribute('readonly');
-    expect(commandLine).toHaveAttribute('placeholder', reason);
+    // 輸入列有文字時 placeholder 不會顯示，所以原因要是另外看得見的文字
+    expect(screen.getByText(reason)).toBeVisible();
+    expect(commandLine).toHaveAccessibleDescription(reason);
     expect(commandLine).toHaveValue('draft');
     expect(emitted('command')).toBeUndefined();
 

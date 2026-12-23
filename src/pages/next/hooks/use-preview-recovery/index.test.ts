@@ -1,6 +1,7 @@
 import { reloadPreview } from '@webcontainer/api/utils';
 import { nextTick, ref } from 'vue';
 import { mountComposable } from '@/test-utils/mount-composable';
+import { createPreviewBridgeWritten } from '@/utils/preview-bridge';
 import { RELOAD_DELAY, usePreviewRecovery } from '.';
 
 vi.mock('@webcontainer/api/utils', () => ({ reloadPreview: vi.fn(() => Promise.resolve()) }));
@@ -102,6 +103,48 @@ describe('usePreviewRecovery', () => {
     vi.advanceTimersByTime(RELOAD_DELAY);
 
     expect(reloadPreview).toHaveBeenCalledTimes(2);
+  });
+
+  it('寫入後 Vite 自己先整頁重載時，取消等待中的重載；之後再出錯仍會恢復', () => {
+    const { markCrashed, markLoaded, recoverAfterWrite } = setup();
+
+    // 先由主站重載過一次，確認它的狀態不會留到後面
+    markCrashed();
+    recoverAfterWrite();
+    vi.advanceTimersByTime(RELOAD_DELAY);
+    markLoaded();
+    vi.advanceTimersByTime(RELOAD_DELAY);
+    vi.mocked(reloadPreview).mockClear();
+
+    markCrashed();
+    recoverAfterWrite();
+    vi.advanceTimersByTime(RELOAD_DELAY - 1);
+    markLoaded();
+    vi.advanceTimersByTime(RELOAD_DELAY);
+
+    expect(reloadPreview).not.toHaveBeenCalled();
+
+    markCrashed();
+    recoverAfterWrite();
+    vi.advanceTimersByTime(RELOAD_DELAY);
+
+    expect(reloadPreview).toHaveBeenCalledOnce();
+  });
+
+  it('頁面沒出過錯時，寫入後等 Vite 處理完才通知預覽頁，由它確認要不要重新載入', () => {
+    const { frame, recoverAfterWrite } = setup();
+    const postMessage = vi.fn();
+
+    vi.spyOn(frame.value as HTMLIFrameElement, 'contentWindow', 'get').mockReturnValue({ postMessage } as never);
+    recoverAfterWrite();
+    vi.advanceTimersByTime(RELOAD_DELAY - 1);
+
+    expect(postMessage).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith(createPreviewBridgeWritten(), 'https://a.test');
+    expect(reloadPreview).not.toHaveBeenCalled();
   });
 
   it('連續寫入時從最後一次開始等，不會載入到一半的內容', () => {
