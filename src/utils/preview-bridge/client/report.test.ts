@@ -699,6 +699,11 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
           postMessage.mock.calls
             .map(([data]: unknown[]) => data)
             .filter(data => isObject(data) && data.type === 'error');
+        /** 執行到一半丟出的錯誤，呼叫位置裡有檔案自己的路徑 */
+        const thrown = (path: string, message = 'boom') =>
+          Object.defineProperty(new TypeError(message), 'stack', {
+            value: `TypeError: ${message}\n    at http://localhost${path}?t=1:3:7`,
+          });
         /** 確認失敗的檔案時，載入的結果；client 本身照常載入 */
         const failImportWith = (getReason: (url: string) => unknown) => {
           importModule.mockImplementation(url => Promise.reject(getReason(url)));
@@ -869,11 +874,6 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
         });
 
         describe('失敗的檔案改對後，Vite 印出已更新時', () => {
-          /** 執行到一半丟出的錯誤，呼叫位置裡有檔案自己的路徑 */
-          const thrown = (path: string, message = 'boom') =>
-            Object.defineProperty(new TypeError(message), 'stack', {
-              value: `TypeError: ${message}\n    at http://localhost${path}?t=1:3:7`,
-            });
           const fix = async () => {
             importModule.mockResolvedValue({});
             update({ applied: ['/src/App.tsx'] });
@@ -909,6 +909,39 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
             await fix();
 
             expect(isStale()).toBe(true);
+          });
+
+          it.each([
+            ['先更新了別的檔案', () => update({ applied: ['/src/Main.tsx'] })],
+            ['檔案刪除後重建', () => fetchFile.mockResolvedValue(new Response('', { status: 404 }))],
+          ])('丟錯過的檔案先被忘記，之後才改對時，也要重新載入：%s', async (_name, forget) => {
+            failImportWith(() => thrown('/src/App.tsx'));
+            await notifyWritten();
+            forget();
+            await notifyWritten();
+            postMessage.mockClear();
+            fetchFile.mockImplementation(() => Promise.resolve(script()));
+            await fix();
+
+            expect(isStale()).toBe(true);
+          });
+
+          it('丟錯過的檔案由別的元件引入而讓它失敗時，改對後要重新載入', async () => {
+            failImportWith(() => thrown('/src/App.tsx'));
+            await notifyWritten();
+            update({ applied: ['/src/Main.tsx'] });
+            fail('/src/Main.tsx');
+            await fix();
+
+            expect(isStale()).toBe(true);
+          });
+
+          it('Vite 印過的原因是檔案自己沒有執行過時，在確認之前就改對不必重新載入', async () => {
+            console.error('[vite]', missingExport(1));
+            fail('/src/App.tsx');
+            await fix();
+
+            expect(isStale()).toBe(false);
           });
 
           it('Vite 印出的原因只算在接著失敗的那個檔案上', async () => {
@@ -955,7 +988,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
         });
 
         it('丟錯過的檔案沒有人用時，之後更新別的檔案就不再等它', async () => {
-          failImportWith(() => new TypeError('boom'));
+          failImportWith(() => thrown('/src/App.tsx'));
           await notifyWritten();
           update({ applied: ['/src/Main.tsx'] });
           importModule.mockClear();
@@ -964,9 +997,34 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
           expect(importModule).not.toHaveBeenCalled();
         });
 
-        it('收掉後又改回原本的錯誤時，照常顯示', async () => {
+        it('遮罩已關掉、別的檔案的同一個錯誤在確認結束後才送到時，不再顯示', async () => {
+          const showLazyError = () => {
+            emit('vite:error', { err: createError({ file: '/src/Lazy.tsx' }) });
+            document.body.append(overlay);
+          };
+
+          showLazyError();
+          await vi.advanceTimersByTimeAsync(0);
+          overlay.remove();
+          failImportWith(() => new TypeError('boom'));
+
+          for (let count = 0; count < 2; count += 1) {
+            await notifyWritten();
+            showLazyError();
+            await vi.advanceTimersByTimeAsync(300);
+
+            expect(overlay).not.toBeInTheDocument();
+          }
+        });
+
+        it.each([
+          ['由確認收掉', () => {}],
+          ['確認前就被使用者或樣式更新關掉', () => overlay.remove()],
+        ])('遮罩關掉後又改回原本的錯誤時，照常顯示：%s', async (_name, closeOverlay) => {
+          closeOverlay();
           failImportWith(() => missingExport(1));
           await notifyWritten();
+          await vi.advanceTimersByTimeAsync(300);
           failImportWith(() => {
             emit('vite:error', { err: createError() });
             document.body.append(overlay);

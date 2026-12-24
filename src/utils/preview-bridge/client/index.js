@@ -48,6 +48,7 @@
   /**
    * 執行到一半丟錯過的檔案。模組一開始執行，Vite 就清掉它先前登記的熱更新處理函式，丟錯後來不及重新登記；
    * 之後改對時 Vite 照樣印「hot updated」，畫面卻沒有更新，所以要由主站重新載入。
+   * 刻意不移除：分不出畫面換掉舊的內容了沒有，太早移除會停在舊畫面；重新載入後自然清空。
    */
   const thrownFiles = new Set();
   /** Vite 剛印出的熱更新失敗原因（包成物件，因為使用者可能丟出 undefined）；接著印的「Failed to reload」才有檔案路徑 */
@@ -295,7 +296,7 @@
    * - 有檔案被略過：改對的檔案同時被正常的元件與沒載入成功過的元件引入時，Vite 只更新前者。
    *   被略過的樣式不算：Tailwind 每次都會更新還沒進入的頁面的樣式，算進來就永遠忘不掉。
    * - 後續的更新還沒到齊：略過的檔案可能在後面。
-   * 執行時丟錯過的檔案例外：更新到它也不代表恢復了，留給確認的步驟重新載入。
+   * 執行時丟錯過的檔案例外：更新到它也不代表恢復了，重新記下來，留給確認的步驟重新載入。
    */
   function forgetEarlierFailures() {
     const isScript = file => !STYLE_PATH.test(file);
@@ -309,11 +310,15 @@
     isClearedEarly = isStyleOnly && (hadOverlay || isClearedEarly);
 
     for (const [file, failedAt] of failedUpdates) {
-      const isHandled = handledFiles.includes(file);
-      const isStuck = isHandled && thrownFiles.has(file);
-
-      if (failedAt < updateCount && (isRecovered || isHandled) && !isStuck) {
+      if (failedAt < updateCount && (isRecovered || handledFiles.includes(file))) {
         failedUpdates.delete(file);
+      }
+    }
+
+    // 不論先前的失敗是否已經忘記（例如先更新了別的檔案，或刪除後重建），更新到丟錯過的檔案都要確認
+    for (const file of handledFiles) {
+      if (thrownFiles.has(file)) {
+        failedUpdates.set(file, updateCount);
       }
     }
 
@@ -529,9 +534,20 @@
 
     if (reasons.size === 0 || !isCompiled || !isWatchingUpdates || hasNewViteError) return;
 
-    if (!document.querySelector(VITE_ERROR_OVERLAY)) return;
-
     const checkedCount = updateCount;
+
+    if (!document.querySelector(VITE_ERROR_OVERLAY)) {
+      // 遮罩可能已被使用者或樣式更新關掉。錯誤的通知可能比檔案的回應晚到，等過之後仍沒有才忘記，
+      // 之後又出現同一個時才會照常顯示
+      await new Promise(resolve => nativeSetTimeout(resolve, OVERLAY_GRACE));
+
+      if (checkedCount === updateCount && currentErrors.size === 0) {
+        shownErrors.clear();
+      }
+
+      return;
+    }
+
     const files = [...erroredFiles];
     const brokenStates = await Promise.all(files.map(isStillBroken));
 
