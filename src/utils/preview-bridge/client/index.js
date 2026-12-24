@@ -39,6 +39,8 @@
   const failedUpdates = new Map();
   /** Vite 送來第幾次熱更新；同一次可能包含多個檔案 */
   let updateCount = 0;
+  /** 這一次熱更新裡，頁面處理過的檔案；頁面沒有載入的檔案會被 Vite 略過，不在裡面 */
+  let handledFiles = [];
   /** 是否監聽到 Vite 的熱更新，由它決定何時忘記 failedUpdates；監聽不到時改看錯誤遮罩還在不在 */
   let isWatchingUpdates = false;
   /**
@@ -215,21 +217,36 @@
     void watchUpdates();
   }
 
-  /**
-   * 頁面套用了新的熱更新後，忘記更早的失敗：再失敗的會重新記下來，沒有的多半是恢復了，或壞的檔案沒有人用了。
-   * 更新的若是不相干的檔案，仍壞著的也會被忘記，這時不會自動恢復。
-   * 樣式的更新只忘記那個樣式檔自己的失敗：Tailwind 這類工具在任何檔案寫入後都會更新樣式，不代表其他檔案恢復了。
-   */
-  function forgetEarlierFailures([prefix, text]) {
-    if (prefix !== VITE_PREFIX || typeof text !== 'string' || !text.startsWith(VITE_UPDATED)) return;
+  /** 記下這一次熱更新處理過的檔案 */
+  function trackHandledFile([prefix, text]) {
+    if (!isWatchingUpdates || prefix !== VITE_PREFIX || typeof text !== 'string' || !text.startsWith(VITE_UPDATED)) {
+      return;
+    }
 
     // 完整的訊息：hot updated: /src/App.vue
     // 由引入它的檔案以 import.meta.hot.accept 接手時，via 前面是重新載入的檔案，後面是接手的檔案：hot updated: /src/utils.ts via /src/main.ts
     const [path] = text.slice(VITE_UPDATED.length).split(' via ', 1);
-    const isStyle = STYLE_PATH.test(path);
+
+    handledFiles.push(path);
+  }
+
+  /**
+   * 一次熱更新結束後，忘記更早的失敗：再失敗的會重新記下來，沒有的多半是恢復了，或壞的檔案沒有人用了。
+   * 仍壞著的也可能被忘記，這時不會自動恢復：更新的是不相干的檔案，或壞的檔案編譯不過而不在 Vite 的更新清單裡。
+   * 下面兩種更新不代表其他檔案恢復了，只忘記更新到的檔案自己的失敗：
+   * - 只有樣式：Tailwind 這類工具在任何檔案寫入後都會更新樣式。
+   * - 有檔案被略過：改對的檔案同時被正常的元件與沒載入成功過的元件引入時，Vite 只更新前者。
+   *   被略過的樣式不算：Tailwind 每次都會更新還沒進入的頁面的樣式，算進來就永遠忘不掉。
+   */
+  function forgetEarlierFailures(updates) {
+    const isScript = file => !STYLE_PATH.test(file);
+    const handledScripts = handledFiles.filter(isScript);
+    const sentScripts = updates.filter(({ type, acceptedPath }) => type === 'js-update' && isScript(acceptedPath));
+    const isSkipped = handledScripts.length < sentScripts.length;
+    const isStyleOnly = handledScripts.length === 0;
 
     for (const [file, failedAt] of failedUpdates) {
-      if (failedAt < updateCount && (!isStyle || file === path)) {
+      if (failedAt < updateCount && ((!isSkipped && !isStyleOnly) || handledFiles.includes(file))) {
         failedUpdates.delete(file);
       }
     }
@@ -244,7 +261,7 @@
 
   /**
    * 數 Vite 送來幾次熱更新，用來分辨失敗是這一次還是更早的。收到不代表套用了：
-   * 頁面從沒載入成功過的檔案，Vite 會略過它，也不印任何訊息，所以不能在這裡就忘記先前的失敗。
+   * 頁面沒有載入的檔案，Vite 會略過它，也不印任何訊息，所以等整次更新處理完才決定要不要忘記先前的失敗。
    * 不以錯誤遮罩判斷，因為使用者可以自己關掉它，專案也可以停用它。
    */
   async function watchUpdates() {
@@ -256,10 +273,13 @@
 
     try {
       const { createHotContext } = await import(client.src);
+      const hot = createHotContext(SOURCE);
 
-      createHotContext(SOURCE).on('vite:beforeUpdate', () => {
+      hot.on('vite:beforeUpdate', () => {
         updateCount += 1;
+        handledFiles = [];
       });
+      hot.on('vite:afterUpdate', ({ updates }) => forgetEarlierFailures(updates));
     } catch {
       isWatchingUpdates = false;
     }
@@ -325,7 +345,7 @@
       }
 
       trackFailedUpdate(args);
-      forgetEarlierFailures(args);
+      trackHandledFile(args);
       original.apply(console, args);
     };
   }

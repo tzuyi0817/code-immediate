@@ -173,14 +173,31 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
 
     describe('頁面上有 Vite client 時', () => {
       const client = document.createElement('script');
-      const on = vi.fn<(event: string, listener: () => void) => void>();
-      /** Vite 收到一次熱更新：先發出事件，再逐一套用；頁面沒載入過的檔案會略過，什麼都不印 */
-      const update = (...applied: string[]) => {
+      const on = vi.fn<(event: string, listener: (payload: unknown) => void) => void>();
+      const emit = (name: string, payload: unknown) => {
         for (const [event, listener] of on.mock.calls) {
-          if (event === 'vite:beforeUpdate') listener();
+          if (event === name) listener(payload);
         }
+      };
+      /** Vite 收到一次熱更新：發出事件，逐一套用，再發出事件；頁面沒載入過的檔案（skipped）會略過，什麼都不印 */
+      const update = ({ failed = [], applied = [], skipped = [] }: Partial<Record<string, string[]>>) => {
+        const payload = {
+          updates: [
+            ...[...new Set([...failed, ...applied, ...skipped])].map(path => ({
+              type: 'js-update',
+              path,
+              // 由引入它的檔案接手時，印出的是「更新的檔案 via 接手的檔案」
+              acceptedPath: path.split(' via ', 1)[0],
+            })),
+            // 以 <link> 引入的樣式：Vite 另外印一種訊息，不算被略過
+            { type: 'css-update', path: '/public/link.css', acceptedPath: '/public/link.css' },
+          ],
+        };
 
-        for (const path of applied) console.debug('[vite]', `hot updated: ${path}`);
+        emit('vite:beforeUpdate', payload);
+        for (const path of failed) fail(path);
+        for (const path of [...failed, ...applied]) console.debug('[vite]', `hot updated: ${path}`);
+        emit('vite:afterUpdate', payload);
       };
 
       beforeEach(() => {
@@ -206,7 +223,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
       it('之後的熱更新沒有再失敗時，不去載入失敗過的檔案；再失敗的照樣確認，而且只監聽一次', async () => {
         fail('/src/Foo.vue');
         await sleep(0);
-        update('/src/Main.vue');
+        update({ applied: ['/src/style.css', '/src/Main.vue'] });
         await notifyWritten();
 
         expect(fetchFile).not.toHaveBeenCalled();
@@ -215,21 +232,45 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
         await notifyWritten();
 
         expect(fetchFile).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^\/src\/App\.vue/));
-        expect(on).toHaveBeenCalledOnce();
+        expect(on.mock.calls.map(([event]) => event)).toEqual(['vite:beforeUpdate', 'vite:afterUpdate']);
         expect(isStale()).toBe(true);
       });
 
       it.each([
-        ['只有樣式（例如 Tailwind 掃描到檔案變了）', ['/src/style.css']],
-        ['只有元件的樣式', ['/src/Main.vue?vue&type=style&index=0&lang.scss']],
-        ['頁面沒載入過的檔案', []],
-      ])('熱更新沒有重試失敗的檔案時，仍確認它：%s', async (_name, applied) => {
+        ['只有樣式（例如 Tailwind 掃描到檔案變了）', { applied: ['/src/style.css'] }],
+        ['只有路徑帶查詢字串的樣式', { applied: ['/src/theme.css?v=1'] }],
+        ['只有由引入它的檔案接手的 CSS module', { applied: ['/src/theme.module.css via /src/main.ts'] }],
+        ['只有元件的樣式', { applied: ['/src/Main.vue?vue&type=style&index=0&lang.scss'] }],
+        ['頁面沒載入過的檔案', { skipped: ['/src/Foo.vue'] }],
+        ['正常的元件與沒載入過的檔案引入同一個檔案', { applied: ['/src/Main.vue'], skipped: ['/src/Foo.vue'] }],
+      ])('熱更新沒有重試失敗的檔案時，仍確認它：%s', async (_name, updated) => {
         fail('/src/App.vue');
         await sleep(0);
-        update(...applied);
+        update(updated);
         await notifyWritten();
 
         expect(isStale()).toBe(true);
+      });
+
+      it('是否有檔案被略過只看這一次熱更新，不受前一次影響', async () => {
+        fail('/src/Foo.vue');
+        await sleep(0);
+        update({ failed: ['/src/App.vue'], applied: ['/src/Main.vue'] });
+        update({ skipped: ['/src/Foo.vue'] });
+        await notifyWritten();
+
+        expect(fetchFile).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^\/src\/App\.vue/));
+        expect(isStale()).toBe(true);
+      });
+
+      it('被略過的只有樣式（例如還沒進入的頁面的樣式）時，照樣忘記更早的失敗', async () => {
+        fail('/src/Foo.vue');
+        await sleep(0);
+        update({ applied: ['/src/Main.vue'], skipped: ['/src/about.css'] });
+        await notifyWritten();
+
+        expect(fetchFile).not.toHaveBeenCalled();
+        expect(isStale()).toBe(false);
       });
 
       it('樣式檔自己寫壞再改對時，熱更新已經套用，不回報需要重新載入', async () => {
@@ -237,7 +278,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
 
         fail(style);
         await sleep(0);
-        update(style);
+        update({ applied: [style], skipped: ['/src/Foo.vue'] });
         await notifyWritten();
 
         expect(fetchFile).not.toHaveBeenCalled();
@@ -247,10 +288,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
       it('同一次熱更新裡，其他檔案套用成功不會讓失敗的檔案被忘記', async () => {
         fail('/src/Foo.vue');
         await sleep(0);
-        update();
-        fail('/src/App.vue');
-        console.debug('[vite]', 'hot updated: /src/App.vue');
-        console.debug('[vite]', 'hot updated: /src/Main.vue');
+        update({ failed: ['/src/App.vue'], applied: ['/src/Main.vue'] });
         await notifyWritten();
 
         expect(fetchFile).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^\/src\/App\.vue/));
