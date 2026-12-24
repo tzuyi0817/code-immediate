@@ -1,6 +1,11 @@
 const SEPARATOR = '/';
+/**
+ * 不屬於專案內容的資料夾：安裝產物與版本控制資料。
+ * 與檔案系統同步時一律略過，所以也不允許使用者在專案裡建立，否則建立的檔案會被同步當成「檔案系統刪掉了」。
+ */
+export const EXCLUDED_DIRECTORIES: readonly string[] = ['node_modules', '.git'];
 /** 不會存進專案、也不允許使用者自行建立的目錄名稱 */
-const RESERVED_SEGMENTS = new Set(['.', '..', 'node_modules']);
+const RESERVED_SEGMENTS = new Set(['.', '..', ...EXCLUDED_DIRECTORIES]);
 /** 在常見檔案系統上不合法的字元 */
 const FORBIDDEN_CHARACTERS = new Set(String.raw`\:*?"<>|`);
 const FIRST_PRINTABLE_CODE_POINT = 32;

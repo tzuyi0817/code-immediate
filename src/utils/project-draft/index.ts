@@ -2,6 +2,7 @@ import { get, set } from 'idb-keyval';
 import { STORAGE_PREFIX } from '@/store/constants';
 import { isArray, isFunction, isObject, isString } from '@/utils/check-type';
 import { isValidPath } from '@/utils/project-path';
+import { isIgnoredPath } from '@/utils/project-scan';
 import type { ProjectEntries, ProjectFile } from '@/types/project';
 
 /** 尚未存檔的專案：原始碼、lockfile（就是 `files` 裡的一個檔案）與分頁狀態；不含 `node_modules` */
@@ -50,12 +51,26 @@ function isFileList(value: unknown): value is ProjectFile[] {
   return isArray(value) && value.every(isProjectFile) && new Set(value.map(file => file.path)).size === value.length;
 }
 
+/** 濾掉檔案或路徑清單裡位於 `.git`、`node_modules` 的項目，其餘原樣留給後續驗證 */
+function omitIgnoredPaths(value: unknown) {
+  if (!isArray(value)) return value;
+
+  return value.filter(item => {
+    const path = isObject(item) ? item.path : item;
+    const isIgnored = isString(path) && isIgnoredPath(path);
+
+    return !isIgnored;
+  });
+}
+
 /**
  * 驗證專案內容與分頁狀態；專案本身不對就回傳 null，分頁狀態不對只是少開幾個分頁。
  * 一個檔案都沒有（刪光了）仍算合法，由呼叫端決定怎麼處理。
  */
 function parseDraftContent(value: Record<string, unknown>): ProjectDraft | null {
-  const { files, folders, openPaths, activePath } = value;
+  const { openPaths, activePath } = value;
+  const files = omitIgnoredPaths(value.files);
+  const folders = omitIgnoredPaths(value.folders);
 
   if (!isFileList(files) || !isPathList(folders)) return null;
 
@@ -72,7 +87,7 @@ function parseDraftContent(value: Record<string, unknown>): ProjectDraft | null 
 
 /**
  * 把存放區讀出來的值驗證成草稿；IndexedDB 的內容可能來自舊版程式或被外力改過，不能直接相信。
- * 專案本身（檔案與資料夾）有任何不對就整份放棄，回傳 null；分頁狀態不對只是少開幾個分頁，盡量保留。
+ * 除了略過 `.git`、`node_modules`，專案本身（檔案與資料夾）有任何不對就整份放棄，回傳 null；分頁狀態不對只是少開幾個分頁，盡量保留。
  * 刪光檔案的空專案也照樣回傳：離開時的備援可能以它的 `id` 為基準。
  */
 export function parseProjectDraft(value: unknown): StoredProjectDraft | null {
@@ -159,7 +174,10 @@ export function loadDraftBackup(): ProjectDraftBackup | null {
 
     if (!isObject(value) || value.version !== DRAFT_VERSION) return null;
 
-    const { bases, files, deleted, folders, openPaths, activePath } = value;
+    const { bases, activePath } = value;
+    const [files, deleted, folders, openPaths] = [value.files, value.deleted, value.folders, value.openPaths].map(
+      omitIgnoredPaths,
+    );
     const isBaseList = isArray(bases) && bases.every(base => base === null || isString(base));
 
     if (!isBaseList || !isFileList(files) || !isPathList(deleted) || !isPathList(folders)) return null;

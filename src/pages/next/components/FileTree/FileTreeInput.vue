@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, useTemplateRef, watch } from 'vue';
+import { isImeKey } from '@/utils/keyboard';
 import { ENTRY_ERROR_MESSAGES } from './messages';
 import type { ProjectEntryError } from '@/types/project';
 
@@ -33,13 +34,6 @@ function initialize() {
   value.value = initialValue;
   inputRef.value?.focus();
   inputRef.value?.select();
-}
-
-/** 輸入法選字時的 Enter／Escape 是在確認或取消選字，不是送出或關閉 */
-function isImeKey(event: KeyboardEvent) {
-  // Safari 這次 keydown 的 key 已是 'Enter'，只有 keyCode 仍是 229，無法改用 key 判斷
-  // eslint-disable-next-line unicorn/prefer-keyboard-event-key
-  return event.isComposing || event.keyCode === 229;
 }
 
 function onEnter(event: KeyboardEvent) {

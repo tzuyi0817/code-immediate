@@ -1,39 +1,27 @@
 import { WebContainer, type FileSystemTree } from '@webcontainer/api';
-import { createApp, type MaybeRefOrGetter } from 'vue';
-import {
-  createFakeWebContainer,
-  FAKE_LOCKFILE,
-  FAKE_PREVIEW_URL,
-  type FakeProcessOptions,
-} from '@/test-utils/mocks/web-container';
+import { createFakeWebContainer, FAKE_LOCKFILE, FAKE_PREVIEW_URL } from '@/test-utils/mocks/web-container';
+import { mountComposable } from '@/test-utils/mount-composable';
 import { resetWebContainer } from './boot';
 import { useWebContainer } from '.';
+import type { MaybeRefOrGetter } from 'vue';
 
 vi.mock('@webcontainer/api', () => ({ WebContainer: { boot: vi.fn() } }));
 
 const files: FileSystemTree = { 'package.json': { file: { contents: '{}' } } };
+/** 與 FAKE_PREVIEW_URL 對應的 port */
+const PREVIEW_PORT = 5173;
+const PREVIEW_SCRIPT = 'console.log("bridge")';
 
-/** dev server 不會自己結束，預設讓它的 exit 永遠 pending */
-function setup(processes: Record<string, FakeProcessOptions> = {}, source: MaybeRefOrGetter<FileSystemTree> = files) {
-  const fake = createFakeWebContainer({ 'pnpm dev': { exit: new Promise<number>(() => {}) }, ...processes });
+function setup(source: MaybeRefOrGetter<FileSystemTree> = files) {
+  const fake = createFakeWebContainer();
 
   vi.mocked(WebContainer.boot).mockResolvedValue(fake.container as unknown as WebContainer);
 
-  let composable: ReturnType<typeof useWebContainer> | undefined;
+  const { result, app } = mountComposable(() =>
+    useWebContainer({ files: source, previewPort: PREVIEW_PORT, previewScript: PREVIEW_SCRIPT }),
+  );
 
-  const app = createApp({
-    setup() {
-      composable = useWebContainer({ files: source });
-
-      return () => null;
-    },
-  });
-
-  app.mount(document.createElement('div'));
-
-  if (!composable) throw new Error('useWebContainer 尚未初始化');
-
-  return { ...fake, ...composable, app };
+  return { ...fake, ...result, app };
 }
 
 describe('useWebContainer', () => {
@@ -52,12 +40,46 @@ describe('useWebContainer', () => {
 
   it('檔案以 getter 提供時，在 start 當下才取值', async () => {
     let current: FileSystemTree = { 'old.js': { file: { contents: '' } } };
-    const { start, container } = setup({}, () => current);
+    const { start, container } = setup(() => current);
 
     current = { 'new.js': { file: { contents: '' } } };
     await start();
 
     expect(container.mount).toHaveBeenCalledExactlyOnceWith({ 'new.js': { file: { contents: '' } } });
+  });
+
+  it('寫入檔案前先設定注入每個預覽頁的腳本，之後啟動的 server 都會帶著它', async () => {
+    const { start, container } = setup();
+
+    await start();
+
+    expect(container.setPreviewScript).toHaveBeenCalledExactlyOnceWith(PREVIEW_SCRIPT);
+    expect(container.setPreviewScript.mock.invocationCallOrder[0]).toBeLessThan(
+      container.mount.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it('沒有提供預覽腳本時不設定', async () => {
+    const fake = createFakeWebContainer();
+
+    vi.mocked(WebContainer.boot).mockResolvedValue(fake.container as unknown as WebContainer);
+
+    const { result } = mountComposable(() => useWebContainer({ files, previewPort: PREVIEW_PORT }));
+
+    await result.start();
+
+    expect(fake.container.setPreviewScript).not.toHaveBeenCalled();
+    expect(fake.container.mount).toHaveBeenCalled();
+  });
+
+  it('預覽腳本設定失敗時不算開機失敗：預覽照常，只是沒有 Console', async () => {
+    const { start, container, status, webContainer } = setup();
+
+    container.setPreviewScript.mockRejectedValueOnce(new Error('not supported'));
+    await start();
+
+    expect(status.value).toBe('starting');
+    expect(webContainer.value).toBe(container);
   });
 
   it('檔案寫入後提供檔案系統', async () => {
@@ -71,26 +93,46 @@ describe('useWebContainer', () => {
     expect(fileSystem.value).toBe(container.fs);
   });
 
-  it('開機流程失敗時收回檔案系統', async () => {
-    const { start, fileSystem } = setup({ 'pnpm install': { exit: 1 } });
+  it('檔案寫入後提供可以啟動行程的 WebContainer 實例', async () => {
+    const { start, container, webContainer } = setup();
+
+    expect(webContainer.value).toBeNull();
 
     await start();
 
+    expect(webContainer.value).toBe(container);
+  });
+
+  it('開機後失敗時收回 WebContainer 實例與檔案系統', async () => {
+    const { start, emit, webContainer, fileSystem } = setup();
+
+    await start();
+    emit('error', { message: 'worker crashed' });
+
+    expect(webContainer.value).toBeNull();
     expect(fileSystem.value).toBeNull();
   });
 
-  it('依序開機、寫入檔案、以 pnpm 安裝並啟動 dev server', async () => {
+  it('重新開機時收回 WebContainer 實例', async () => {
+    const { start, restart, webContainer } = setup();
+
+    await start();
+
+    // 新的一輪還沒把檔案寫進去之前，舊實例已經關閉，不能再拿來啟動行程
+    const restarting = restart();
+
+    expect(webContainer.value).toBeNull();
+    await restarting;
+  });
+
+  it('開機並寫入檔案後等 dev server 啟動；安裝與啟動交給終端機，自己不啟動任何行程', async () => {
     const { start, container, status } = setup();
 
     await start();
 
     expect(WebContainer.boot).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ coep: 'credentialless' }));
     expect(container.mount).toHaveBeenCalledExactlyOnceWith(files);
-    expect(container.spawn.mock.calls).toEqual([
-      ['pnpm', ['install']],
-      ['pnpm', ['dev']],
-    ]);
-    expect(container.mount.mock.invocationCallOrder[0]).toBeLessThan(container.spawn.mock.invocationCallOrder[0]);
+    expect(container.spawn).not.toHaveBeenCalled();
     expect(status.value).toBe('starting');
   });
 
@@ -104,37 +146,84 @@ describe('useWebContainer', () => {
     expect(previewUrl.value).toBe(FAKE_PREVIEW_URL);
   });
 
-  it('安裝完成後，讀回 pnpm 寫出的 lockfile', async () => {
-    const { start, container, lockfile } = setup();
+  it('dev server 就緒後，讀回安裝時寫出的 lockfile', async () => {
+    const { start, emit, container, lockfile } = setup();
 
     await start();
+    expect(container.fs.readFile).not.toHaveBeenCalled();
 
+    emit('server-ready', 5173, FAKE_PREVIEW_URL);
+
+    await vi.waitFor(() => expect(lockfile.value).toBe(FAKE_LOCKFILE));
     expect(container.fs.readFile).toHaveBeenCalledExactlyOnceWith('pnpm-lock.yaml', 'utf8');
-    expect(lockfile.value).toBe(FAKE_LOCKFILE);
   });
 
-  it('收集安裝與 dev server 的輸出', async () => {
-    const { start, output } = setup({
-      'pnpm install': { chunks: ['Packages: +12\n', 'Done in 3s\n'] },
-      'pnpm dev': { chunks: ['VITE ready\n'], exit: new Promise<number>(() => {}) },
-    });
+  it('讀不到 lockfile 時不算失敗，預覽照常提供', async () => {
+    const { start, emit, container, status, lockfile } = setup();
 
+    container.fs.readFile.mockRejectedValueOnce(new Error('ENOENT'));
     await start();
+    emit('server-ready', 5173, FAKE_PREVIEW_URL);
+    await Promise.resolve();
 
-    await vi.waitFor(() => {
-      expect(output.value).toEqual(['Packages: +12\n', 'Done in 3s\n', 'VITE ready\n']);
-    });
+    expect(status.value).toBe('ready');
+    expect(lockfile.value).toBeNull();
   });
 
-  it('安裝失敗時，進入 error 且不啟動 dev server', async () => {
-    const { start, container, status, error } = setup({ 'pnpm install': { exit: 1 } });
+  it('預覽的 port 關閉時（dev server 被停掉），收回預覽網址並進入 stopped', async () => {
+    const { start, emit, status, previewUrl } = setup();
 
     await start();
+    emit('server-ready', 5173, FAKE_PREVIEW_URL);
+    emit('port', 5173, 'close', FAKE_PREVIEW_URL);
 
-    expect(status.value).toBe('error');
-    expect(error.value?.message).toContain('pnpm install');
-    expect(container.spawn).toHaveBeenCalledTimes(1);
-    await vi.waitFor(() => expect(container.teardown).toHaveBeenCalledTimes(1));
+    expect(status.value).toBe('stopped');
+    expect(previewUrl.value).toBeNull();
+  });
+
+  it('其他 port 開關不影響預覽', async () => {
+    const { start, emit, status, previewUrl } = setup();
+
+    await start();
+    emit('server-ready', 5173, FAKE_PREVIEW_URL);
+    emit('port', 3000, 'close', 'https://abc--3000--local.webcontainer.io');
+    emit('port', 5173, 'open', FAKE_PREVIEW_URL);
+
+    expect(status.value).toBe('ready');
+    expect(previewUrl.value).toBe(FAKE_PREVIEW_URL);
+  });
+
+  it('其他 port 的 server 就緒（使用者在終端機自己開的）不會成為預覽', async () => {
+    const { start, emit, status, previewUrl } = setup();
+
+    await start();
+    emit('server-ready', 3000, 'https://abc--3000--local.webcontainer.io');
+
+    expect(status.value).toBe('starting');
+    expect(previewUrl.value).toBeNull();
+  });
+
+  it('預覽已經就緒後，其他 port 的 server 就緒不會換掉預覽網址', async () => {
+    const { start, emit, status, previewUrl } = setup();
+
+    await start();
+    emit('server-ready', 5173, FAKE_PREVIEW_URL);
+    emit('server-ready', 5174, 'https://abc--5174--local.webcontainer.io');
+
+    expect(status.value).toBe('ready');
+    expect(previewUrl.value).toBe(FAKE_PREVIEW_URL);
+  });
+
+  it('預覽的 port 關閉後再次就緒，預覽回來', async () => {
+    const { start, emit, status, previewUrl } = setup();
+
+    await start();
+    emit('server-ready', 5173, FAKE_PREVIEW_URL);
+    emit('port', 5173, 'close', FAKE_PREVIEW_URL);
+    emit('server-ready', 5173, FAKE_PREVIEW_URL);
+
+    expect(status.value).toBe('ready');
+    expect(previewUrl.value).toBe(FAKE_PREVIEW_URL);
   });
 
   it('開機失敗時，進入 error 並保留錯誤訊息', async () => {
@@ -145,15 +234,6 @@ describe('useWebContainer', () => {
 
     expect(status.value).toBe('error');
     expect(error.value?.message).toBe('Unable to boot');
-  });
-
-  it('dev server 意外結束時，進入 error', async () => {
-    const { start, status, error } = setup({ 'pnpm dev': { exit: 1 } });
-
-    await start();
-
-    await vi.waitFor(() => expect(status.value).toBe('error'));
-    expect(error.value?.message).toContain('dev server');
   });
 
   it('WebContainer 回報內部錯誤時，進入 error', async () => {
@@ -174,8 +254,8 @@ describe('useWebContainer', () => {
     expect(WebContainer.boot).toHaveBeenCalledTimes(1);
   });
 
-  it('失敗後可以重新 start，並清掉上一次的錯誤與輸出', async () => {
-    const { start, status, error, output } = setup();
+  it('失敗後可以重新 start，並清掉上一次的錯誤', async () => {
+    const { start, status, error } = setup();
 
     vi.mocked(WebContainer.boot).mockRejectedValueOnce(new Error('Unable to boot'));
     await start();
@@ -184,7 +264,6 @@ describe('useWebContainer', () => {
     expect(WebContainer.boot).toHaveBeenCalledTimes(2);
     expect(status.value).toBe('starting');
     expect(error.value).toBeNull();
-    expect(output.value).toEqual([]);
   });
 
   it('元件卸載時關閉 WebContainer，之後的事件不再更新狀態', async () => {
@@ -227,7 +306,7 @@ describe('useWebContainer', () => {
 
   it('restart 會關閉目前的實例，並以當下的檔案重新開機', async () => {
     let current: FileSystemTree = { 'old.js': { file: { contents: '' } } };
-    const { start, restart, container, emit, status, previewUrl, lockfile } = setup({}, () => current);
+    const { start, restart, container, emit, status, previewUrl, lockfile } = setup(() => current);
 
     await start();
     emit('server-ready', 5173, FAKE_PREVIEW_URL);

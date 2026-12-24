@@ -1,5 +1,6 @@
 import { fireEvent, screen } from '@testing-library/vue';
 import { HorizontalScroll } from '@/components/common';
+import { stubResizeObserver } from '@/test-utils/mocks/resize-observer';
 import { renderComponent } from '@/test-utils/render';
 
 /** jsdom 不做排版，尺寸一律是 0，要自己指定內容寬度與可視寬度 */
@@ -10,33 +11,6 @@ function mockSize(scrollWidth: number, clientWidth: number) {
   ];
 
   onTestFinished(() => spies.forEach(spy => spy.mockRestore()));
-}
-
-/** 換掉 ResizeObserver，回傳「觸發尺寸變動」的函式與被觀察的元素 */
-function stubResizeObserver() {
-  const Original = ResizeObserver;
-  const callbacks: (() => void)[] = [];
-  const observed: Element[] = [];
-
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      constructor(callback: () => void) {
-        callbacks.push(callback);
-      }
-
-      observe(element: Element) {
-        observed.push(element);
-      }
-
-      disconnect() {}
-    },
-  );
-  onTestFinished(() => {
-    vi.stubGlobal('ResizeObserver', Original);
-  });
-
-  return { observed, resize: () => callbacks.forEach(callback => callback()) };
 }
 
 function setup() {

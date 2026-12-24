@@ -53,12 +53,7 @@ onMounted(revealActiveTab);
         v-for="tab in tabs"
         :key="tab.path"
         role="presentation"
-        :class="[
-          'group flex shrink-0 items-center gap-1 border-b-2 pr-1.5 text-[13px] transition-colors',
-          tab.isActive
-            ? 'border-primary bg-editor text-white'
-            : 'border-transparent text-gray-400 hover:bg-white/6 hover:text-gray-200',
-        ]"
+        :class="['tab group flex shrink-0 items-center gap-1 pr-1.5 text-[13px]', { 'tab-active': tab.isActive }]"
       >
         <button
           type="button"

@@ -1,62 +1,47 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia';
-import { inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch, type Ref } from 'vue';
-import { Drag, showToast } from '@/components/common';
+import { inject, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch, type Ref } from 'vue';
+import { ConsoleView, Drag, showToast, type ConsoleMessage } from '@/components/common';
 import { useCodeContentStore, useFlagStore } from '@/store';
 
 interface Props {
   previewWidth: string;
 }
-type ReceiveData = { type: string; html: string; message: string }[];
 
 const { previewWidth } = defineProps<Props>();
 const isShowConsole = defineModel<boolean>('isShowConsole', { required: true });
-const consoleCode = reactive<ReceiveData>([]);
-const codeWrapRef = useTemplateRef<HTMLDivElement>('codeWrap');
+const consoleCode = shallowRef<ConsoleMessage[]>([]);
+const consoleViewRef = useTemplateRef('consoleView');
 const consoleHeight = ref('30vh');
 const iframeRef: Ref<HTMLIFrameElement> | undefined = inject('iframeRef');
 const { codeId } = storeToRefs(useCodeContentStore());
 const { isCreateProject } = storeToRefs(useFlagStore());
 
-function implementJs(event: Event) {
-  const target = event.target as HTMLTextAreaElement;
-
-  iframeRef?.value?.contentWindow?.postMessage(
-    {
-      type: 'command',
-      value: target.value.trim(),
-    },
-    '*',
-  );
-  target.value = '';
+function implementJs(value: string) {
+  iframeRef?.value?.contentWindow?.postMessage({ type: 'command', value }, '*');
 }
 
 function receiveMessage(event: MessageEvent) {
   const { data } = event;
-  const { type } = data;
+  const { type, html } = data;
 
   if (type === undefined) return;
   if (type === 'error' || type === 'warn') {
     showToast({ message: data.message, type });
   }
-  consoleCode.push(data);
-  wrapScrollToBottom();
+
+  // echo 是使用者輸入的指令原文，不當成 HTML
+  const message: ConsoleMessage = type === 'echo' ? { type, text: html } : { type, html };
+
+  consoleCode.value = [...consoleCode.value, message];
 }
 
 function clearConsole() {
-  consoleCode.length = 0;
-}
-
-async function wrapScrollToBottom() {
-  await nextTick();
-  const scroller = codeWrapRef.value;
-
-  if (!scroller) return;
-  scroller.scrollTop = scroller.scrollHeight;
+  consoleCode.value = [];
 }
 
 watch([isCreateProject, codeId], clearConsole);
-watch(isShowConsole, wrapScrollToBottom);
+watch(isShowConsole, () => consoleViewRef.value?.scrollToBottom());
 onMounted(() => window.addEventListener('message', receiveMessage));
 onBeforeUnmount(() => window.removeEventListener('message', receiveMessage));
 </script>
@@ -64,7 +49,7 @@ onBeforeUnmount(() => window.removeEventListener('message', receiveMessage));
 <template>
   <div
     v-show="isShowConsole"
-    class="console drag-height preview-width w-full"
+    class="console drag-height preview-width flex w-full flex-col"
   >
     <drag
       v-model:drag-b="consoleHeight"
@@ -91,54 +76,12 @@ onBeforeUnmount(() => window.removeEventListener('message', receiveMessage));
       </div>
     </drag>
 
-    <div
-      ref="codeWrap"
-      class="console-wrap"
-    >
-      <template
-        v-for="({ type, html }, index) in consoleCode"
-        :key="index"
-      >
-        <pre
-          v-if="type === 'echo'"
-          class="console-message echo"
-          >{{ html }}</pre>
-        <pre
-          v-else-if="type === 'log'"
-          class="console-message log"
-          v-html="html"
-        ></pre>
-        <pre
-          v-else-if="type === 'warn'"
-          class="console-message warn"
-          v-html="html"
-        ></pre>
-        <pre
-          v-else-if="type === 'error'"
-          class="console-message error"
-          v-html="html"
-        ></pre>
-        <pre
-          v-else
-          class="console-message"
-          v-html="html"
-        ></pre>
-      </template>
-    </div>
-
-    <div class="console-command">
-      <font-awesome-icon
-        icon="fa-solid fa-angle-down"
-        aria-label="fa-angle-down"
-        :aria-hidden="false"
-        class="rotate-[270deg] px-2 text-xs text-gray-300"
-      />
-      <textarea
-        class="flex-1 bg-transparent font-mono text-sm text-gray-300 focus:outline-none"
-        rows="1"
-        @keydown.enter.prevent="implementJs"
-      ></textarea>
-    </div>
+    <console-view
+      ref="consoleView"
+      class="min-h-0 flex-1"
+      :messages="consoleCode"
+      @command="implementJs"
+    />
   </div>
 </template>
 
@@ -152,87 +95,13 @@ onBeforeUnmount(() => window.removeEventListener('message', receiveMessage));
 
 .console-header {
   height: 40px;
+  flex-shrink: 0;
   border: 1px solid rgb(54 65 83 / 0.6);
   background-color: #000000;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 12px;
-}
-
-.console-wrap {
-  background-color: rgb(0 0 0 / 0.9);
-  height: calc(100% - 72px);
-  overflow-y: auto;
-}
-
-.console-message {
-  border-bottom: 2px solid rgb(54 65 83 / 0.6);
-  padding: 12px 12px 4px;
-  font-size: 14px;
-  line-height: calc(1.25 / 0.875);
-  color: #ffffff;
-  white-space: pre-wrap;
-
-  .html {
-    .symbol {
-      color: #808080;
-    }
-    .tag {
-      color: #569cd6;
-    }
-    .string {
-      color: #ce9178;
-    }
-    .attribute {
-      color: #9cdcfe;
-    }
-  }
-}
-
-.console-message.echo {
-  background-color: rgb(255 255 255 / 0.07);
-}
-
-.console-message.log {
-  .number {
-    color: #b5cea8;
-  }
-  .string {
-    color: #ce9178;
-  }
-  .atom {
-    color: rgb(255 184 106 / 0.8);
-  }
-  .key {
-    color: #9cdcfe;
-  }
-  .var {
-    color: #569cd6;
-  }
-  .def {
-    color: #dcdcaa;
-  }
-}
-
-.console-message.error {
-  background-color: rgb(193 0 7 / 0.4);
-}
-
-.console-message.warn {
-  background-color: rgb(255 223 32 / 0.2);
-  color: #fff085;
-}
-
-.console-command {
-  background-color: rgb(0 0 0 / 0.8);
-  display: flex;
-  align-items: center;
-  padding: 0 8px;
-  height: 32px;
-  box-shadow:
-    0 4px 6px -1px rgb(0 0 0 / 0.1),
-    0 2px 4px -2px rgb(0 0 0 / 0.1);
 }
 
 @media (min-width: 1024px) {

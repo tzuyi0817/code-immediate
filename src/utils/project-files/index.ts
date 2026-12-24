@@ -1,4 +1,5 @@
 import { getAncestors, getDirName, isInside, isValidPath, normalizePath } from '@/utils/project-path';
+import { isBuildOutputPath } from '@/utils/project-scan';
 import type { ProjectEntries, ProjectEntriesResult, ProjectEntryError } from '@/types/project';
 
 type EntryKind = 'file' | 'folder';
@@ -47,6 +48,17 @@ function checkNewPath(entries: ProjectEntries, path: string): ProjectEntryError 
   return null;
 }
 
+/**
+ * 新路徑能否放一個檔案；可以時回傳 `null`。
+ * 根目錄的建置輸出（dist）只能是資料夾：檔案系統裡可能已經有建置產生、專案看不到的同名資料夾，
+ * 檔案寫不進去，同步會一直卡在這一步。
+ */
+function checkNewFilePath(entries: ProjectEntries, path: string): ProjectEntryError | null {
+  const isBuildOutputRoot = isBuildOutputPath(path) && getDirName(path) === '';
+
+  return checkNewPath(entries, path) ?? (isBuildOutputRoot ? 'invalid-path' : null);
+}
+
 /** 路徑目前是檔案、資料夾（含由檔案路徑推導出來的），或不存在 */
 export function getEntryKind(entries: ProjectEntries, path: string): EntryKind | null {
   if (isFile(entries, path)) return 'file';
@@ -60,7 +72,7 @@ export function getEntryKind(entries: ProjectEntries, path: string): EntryKind |
 
 export function createFile(entries: ProjectEntries, inputPath: string, content = ''): ProjectEntriesResult {
   const path = normalizePath(inputPath);
-  const error = checkNewPath(entries, path);
+  const error = checkNewFilePath(entries, path);
 
   if (error) return fail(error);
 
@@ -89,7 +101,9 @@ export function updateFileContent(entries: ProjectEntries, path: string, content
  * 來源的上層資料夾若因此變空，會保留成空資料夾，不會跟著消失。
  */
 export function renameEntry(entries: ProjectEntries, from: string, inputTo: string): ProjectEntriesResult {
-  if (!getEntryKind(entries, from)) return fail('not-found');
+  const kind = getEntryKind(entries, from);
+
+  if (!kind) return fail('not-found');
 
   const to = normalizePath(inputTo);
 
@@ -97,7 +111,7 @@ export function renameEntry(entries: ProjectEntries, from: string, inputTo: stri
 
   if (isInside(to, from)) return fail('into-itself');
 
-  const error = checkNewPath(entries, to);
+  const error = kind === 'file' ? checkNewFilePath(entries, to) : checkNewPath(entries, to);
 
   if (error) return fail(error);
 

@@ -65,17 +65,13 @@ export class NextPage {
 
   /** 把分隔線（由左數起第幾條）水平拖曳指定的距離 */
   async dragDivider(index: number, deltaX: number) {
-    const box = await this.page.getByTitle('drag').nth(index).boundingBox();
+    await this.drag(this.page.getByTitle('drag').nth(index), { x: deltaX });
+  }
 
-    if (!box) throw new Error(`找不到第 ${index} 條分隔線`);
-
-    const x = box.x + box.width / 2;
-    const y = box.y + box.height / 2;
-
-    await this.page.mouse.move(x, y);
-    await this.page.mouse.down();
-    await this.page.mouse.move(x + deltaX, y, { steps: 10 });
-    await this.page.mouse.up();
+  /** 把底部面板上緣的分隔線垂直拖曳指定的距離；往下為正，面板變矮 */
+  async dragPanelDivider(deltaY: number) {
+    // 排在檔案樹與編輯器右側的兩條之後
+    await this.drag(this.page.getByTitle('drag').nth(2), { y: deltaY });
   }
 
   /** 樣板選單裡指定名稱的按鈕 */
@@ -101,5 +97,20 @@ export class NextPage {
 
   isCrossOriginIsolated() {
     return this.page.evaluate(() => crossOriginIsolated);
+  }
+
+  /** 按住元素的中心，拖曳指定的距離後放開 */
+  private async drag(target: Locator, { x: deltaX = 0, y: deltaY = 0 }: { x?: number; y?: number }) {
+    const box = await target.boundingBox();
+
+    if (!box) throw new Error('要拖曳的元素不在畫面上');
+
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+
+    await this.page.mouse.move(x, y);
+    await this.page.mouse.down();
+    await this.page.mouse.move(x + deltaX, y + deltaY, { steps: 10 });
+    await this.page.mouse.up();
   }
 }

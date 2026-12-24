@@ -118,6 +118,27 @@ describe('專案草稿', () => {
       expect(draft?.activePath).toBeNull();
     });
 
+    it('舊草稿含有現在不允許的 .git、node_modules 時只略過那些路徑，其餘照常還原', () => {
+      const draft = parseProjectDraft({
+        ...stored,
+        files: [...DRAFT.files, { path: '.git/config', content: '' }, { path: 'lib/node_modules/a.js', content: '' }],
+        folders: [...DRAFT.folders, '.git/hooks'],
+        openPaths: ['.git/config', ...DRAFT.openPaths],
+        activePath: '.git/config',
+      });
+
+      expect(draft).toEqual({ ...DRAFT, activePath: null, id: 'draft-1' });
+    });
+
+    it('名稱只是以 .git 開頭的檔案不受影響', () => {
+      const files = [
+        { path: '.gitignore', content: 'dist' },
+        { path: '.github/ci.yml', content: '' },
+      ];
+
+      expect(parseProjectDraft({ ...stored, files })?.files).toEqual(files);
+    });
+
     it('沒有分頁狀態時仍可還原專案', () => {
       const draft = parseProjectDraft({ version: 2, id: 'draft-1', files: DRAFT.files, folders: [] });
 
@@ -220,6 +241,21 @@ describe('專案草稿', () => {
       clearDraftBackup();
 
       expect(loadDraftBackup()).toBeNull();
+    });
+
+    it('備援含有現在不允許的 .git 時只略過那些路徑，離開前的其他變更照常套用', () => {
+      const current = edit(STORED);
+      const withGit = {
+        ...current,
+        files: [...current.files, { path: '.git/config', content: '' }],
+        folders: ['.git/hooks'],
+        openPaths: [...current.openPaths, '.git/config'],
+      };
+      const base = { ...STORED, files: [...STORED.files, { path: '.git/HEAD', content: '' }] };
+
+      writeDraftBackup(createDraftBackup([base], withGit));
+
+      expect(applyDraftBackup(STORED, loadDraftBackup())).toEqual(current);
     });
 
     it('超過上限時不寫入，先前的備援保留', () => {

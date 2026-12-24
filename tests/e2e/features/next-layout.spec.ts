@@ -63,6 +63,65 @@ test.describe('/next：欄寬拖曳', () => {
     });
   });
 
+  test.describe('矮的視窗', () => {
+    test.use({ viewport: { width: 1280, height: 600 } });
+
+    test('底部面板拖到最低，Console 仍留得住幾行訊息與輸入列，整頁也不會出現捲軸', async ({ page }) => {
+      const nextPage = new NextPage(page);
+      const panel = page.getByRole('region', { name: 'Panel' });
+
+      await nextPage.goto();
+      await expect(nextPage.fileTreeItem('main.js')).toBeVisible();
+      await page.getByRole('tab', { name: 'Console' }).click();
+
+      // 面板預設高 180px，拖到接近視窗底部
+      await nextPage.dragPanelDivider(170);
+
+      await expect(page.getByRole('textbox', { name: 'Console command' })).toBeInViewport({ ratio: 1 });
+
+      const output = await page.getByRole('log', { name: 'Console output' }).boundingBox();
+
+      // 至少留得下一行訊息
+      expect(output?.height ?? 0).toBeGreaterThanOrEqual(20);
+
+      const overflowY = await page.evaluate(
+        () => document.documentElement.scrollHeight - document.documentElement.clientHeight,
+      );
+
+      expect(overflowY).toBe(0);
+
+      // 往回拖立刻跟著游標變高，不會空轉
+      const lowest = await panel.boundingBox();
+
+      await nextPage.dragPanelDivider(-40);
+
+      const raised = await panel.boundingBox();
+
+      expect((raised?.height ?? 0) - (lowest?.height ?? 0)).toBeCloseTo(40, -1);
+    });
+  });
+
+  test.describe('很矮的視窗', () => {
+    test.use({ viewport: { width: 1280, height: 480 } });
+
+    test('底部面板拉到最高時，預覽頁跟著縮小，底部不會被面板蓋住', async ({ page }) => {
+      const nextPage = new NextPage(page);
+
+      await nextPage.goto();
+      await nextPage.waitForPreview();
+      await nextPage.dragPanelDivider(-400);
+
+      const [area, frame] = await Promise.all([
+        page.getByRole('region', { name: 'Preview' }).boundingBox(),
+        nextPage.previewFrame.boundingBox(),
+      ]);
+
+      // 比瀏覽器給 iframe 的預設高度（150px）還矮，才測得到縮小
+      expect(area?.height ?? 0).toBeLessThan(150);
+      expect(frame?.height).toBeCloseTo(area?.height ?? 0, 0);
+    });
+  });
+
   test('整頁剛好填滿視窗，最外層不會出現捲軸', async ({ page }) => {
     const nextPage = new NextPage(page);
 
