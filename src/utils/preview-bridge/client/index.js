@@ -45,6 +45,13 @@
   const VITE_CLIENT_SELECTOR = 'script[type="module"][src$="/@vite/client"]';
   /** 熱更新失敗的檔案，以及失敗時的 updateCount */
   const failedUpdates = new Map();
+  /**
+   * 執行到一半丟錯過的檔案。模組一開始執行，Vite 就清掉它先前登記的熱更新處理函式，丟錯後來不及重新登記；
+   * 之後改對時 Vite 照樣印「hot updated」，畫面卻沒有更新，所以要由主站重新載入。
+   */
+  const thrownFiles = new Set();
+  /** Vite 剛印出的熱更新失敗原因（包成物件，因為使用者可能丟出 undefined）；接著印的「Failed to reload」才有檔案路徑 */
+  let printedFailure = null;
   /** 每個檔案先前出現過的錯誤，用來分辨確認時冒出來的是同一個，還是使用者沒看過的新錯誤；同一個檔案可能有好幾個 */
   const shownErrors = new Map();
   /** 這一次熱更新或確認裡，每個檔案出現的錯誤；下一次開始時才取代 shownErrors 裡同一個檔案的 */
@@ -53,6 +60,11 @@
   const OVERLAY_GRACE = 200;
   /** 安靜確認的時間上限：檔案可能一直載入不完，不能因此收掉之後真的錯誤 */
   const QUIET_LIMIT = 1000;
+  /**
+   * 最近一次熱更新之後，Vite 送來過錯誤的檔案（硬碟上的絕對路徑，不知道是哪個檔案時是空字串）。
+   * .vue 的 script 編譯不過時，Vite 只送錯誤、不送更新，也不印「Failed to reload」，所以不在 failedUpdates 裡。
+   */
+  const erroredFiles = new Set();
   /** Vite 送來第幾次熱更新；同一次可能包含多個檔案 */
   let updateCount = 0;
   /** 這一次熱更新裡，頁面處理過的檔案；頁面沒有載入的檔案會被 Vite 略過，不在裡面 */
@@ -254,6 +266,11 @@
     const [path] = text.slice(VITE_UPDATE_FAILED.length).split('. This could be', 1);
 
     failedUpdates.set(path, updateCount);
+
+    // 不等確認時才判斷：使用者可能在確認前就改對了
+    if (printedFailure && isThrown(path, printedFailure.reason)) thrownFiles.add(path);
+
+    printedFailure = null;
     void watchUpdates();
   }
 
@@ -278,6 +295,7 @@
    * - 有檔案被略過：改對的檔案同時被正常的元件與沒載入成功過的元件引入時，Vite 只更新前者。
    *   被略過的樣式不算：Tailwind 每次都會更新還沒進入的頁面的樣式，算進來就永遠忘不掉。
    * - 後續的更新還沒到齊：略過的檔案可能在後面。
+   * 執行時丟錯過的檔案例外：更新到它也不代表恢復了，留給確認的步驟重新載入。
    */
   function forgetEarlierFailures() {
     const isScript = file => !STYLE_PATH.test(file);
@@ -291,9 +309,17 @@
     isClearedEarly = isStyleOnly && (hadOverlay || isClearedEarly);
 
     for (const [file, failedAt] of failedUpdates) {
-      if (failedAt < updateCount && (isRecovered || handledFiles.includes(file))) {
+      const isHandled = handledFiles.includes(file);
+      const isStuck = isHandled && thrownFiles.has(file);
+
+      if (failedAt < updateCount && (isRecovered || isHandled) && !isStuck) {
         failedUpdates.delete(file);
       }
+    }
+
+    // 都恢復了，之後再犯同一個錯誤時要重新顯示原因
+    if (failedUpdates.size === 0) {
+      shownReasons = new Set();
     }
   }
 
@@ -382,6 +408,7 @@
         handledFiles = [];
         sentUpdates = updates;
         pendingFollowUps = 0;
+        erroredFiles.clear();
         startErrorRound();
       });
       hot.on('vite:invalidate', () => {
@@ -392,6 +419,8 @@
         const isQuiet = quietCheck !== null;
 
         trackViteError(err);
+        // .vue 的 script 錯誤沒有 id，路徑只在訊息裡自成一行
+        erroredFiles.add(err.id || err.loc?.file || /^\/\S.*$/mu.exec(err.message ?? '')?.[0] || '');
         // Vite 發出事件後才放上遮罩，所以等它放好再收掉。
         // 有新的錯誤就留著遮罩：好幾個檔案都壞時，放上的可能是看過的那一個，但收掉會讓使用者以為沒有錯
         nativeSetTimeout(() => {
@@ -439,16 +468,48 @@
 
   /** 熱更新失敗時，Vite 會先自己印出原因：console.error('[vite]', error) */
   function trackPrintedReason([prefix, reason]) {
-    if (prefix === VITE_PREFIX && reason instanceof NativeError) {
-      shownReasons.add(describeReason(reason));
+    if (prefix !== VITE_PREFIX || (typeof reason === 'string' && reason.startsWith(VITE_UPDATE_FAILED))) return;
+
+    printedFailure = { reason };
+    shownReasons.add(describeReason(reason));
+  }
+
+  /**
+   * 是不是檔案自己執行到一半丟錯。編譯不過、缺少匯出，或錯的是它引入的檔案時，它根本沒有執行，熱更新接得回來；
+   * 這時的呼叫位置裡不會有它的路徑。丟出的不是 Error 時分不出來，一律當成是，頂多多重新載入一次。
+   */
+  function isThrown(file, reason) {
+    if (!(reason instanceof NativeError)) return true;
+
+    // 呼叫位置裡的網址是編碼過的，例如中文或含空白的檔名
+    const { pathname: path } = new URL(file, location.origin);
+
+    // 抓不到模組時的訊息帶有檔案的網址，不是呼叫位置
+    return !FETCH_FAILURE.test(reason.message) && Boolean(reason.stack?.includes(path));
+  }
+
+  /** 送來過錯誤的檔案現在是否仍編譯不過；不知道是哪個檔案時當成仍是壞的，寧可多留著遮罩 */
+  async function isStillBroken(file) {
+    if (!file) return true;
+
+    const [path, query] = file.split('?', 2);
+    const search = ['import', `t=${Date.now()}`, query].filter(Boolean).join('&');
+
+    try {
+      const { status } = await nativeFetch(`${getBase()}/@fs${path}?${search}`);
+
+      return status >= 500;
+    } catch {
+      return true;
     }
   }
 
   /**
    * 檔案編譯得過、但執行不了時（缺少匯出，或頂層丟錯），Vite 不知道，所以由這裡在 Console 顯示原因。
-   * 遮罩若還在，上面的是已經修好的錯誤，要收掉；監聽不到 Vite 的事件時例外，那時要靠遮罩判斷恢復了沒有。
+   * 遮罩若還在，上面的可能是已經修好的錯誤，確認沒有別的檔案壞著就收掉；
+   * 監聽不到 Vite 的事件時例外，那時要靠遮罩判斷恢復了沒有。
    */
-  function reportReasons(results) {
+  async function reportReasons(results) {
     const isFetchFailure = ({ reason }) => reason instanceof NativeError && FETCH_FAILURE.test(reason.message);
     const failures = results.filter(({ status }) => status === 'rejected');
     const reasons = new Map(
@@ -467,6 +528,21 @@
     const hasNewViteError = currentErrors.size > 0;
 
     if (reasons.size === 0 || !isCompiled || !isWatchingUpdates || hasNewViteError) return;
+
+    if (!document.querySelector(VITE_ERROR_OVERLAY)) return;
+
+    const checkedCount = updateCount;
+    const files = [...erroredFiles];
+    const brokenStates = await Promise.all(files.map(isStillBroken));
+
+    // 等待期間又有熱更新，遮罩可能已經是新的錯誤
+    if (checkedCount !== updateCount) return;
+
+    for (const [index, file] of files.entries()) {
+      if (!brokenStates[index]) erroredFiles.delete(file);
+    }
+
+    if (erroredFiles.size > 0) return;
 
     document.querySelector(VITE_ERROR_OVERLAY)?.close?.();
     // 錯誤都修好了，之後又出現同一個時要照常顯示
@@ -504,7 +580,8 @@
     }
 
     // 引入的檔案仍是壞的時會 reject，等下一次寫入再確認；全部有結果才算確認結束，不留下還在載入的檔案
-    const checks = Promise.allSettled([...failedUpdates.keys()].map(isSettled));
+    const files = [...failedUpdates.keys()];
+    const checks = Promise.allSettled(files.map(isSettled));
 
     quietCheck = hasOverlay || isClearedEarly || isUpdating ? null : checks;
     isClearedEarly = false;
@@ -513,10 +590,17 @@
 
     const results = await checks;
 
+    for (const [index, file] of files.entries()) {
+      const { status, reason } = results[index];
+
+      // 訊息含 fetch 的錯誤 Vite 不會印，只有這裡看得到
+      if (status === 'rejected' && isThrown(file, reason)) thrownFiles.add(file);
+    }
+
     // 確認期間可能已由熱更新恢復，或檔案都刪除了
     if (failedUpdates.size === 0) return;
 
-    reportReasons(results);
+    await reportReasons(results);
 
     if (results.every(({ value }) => value)) {
       send('stale', '');
@@ -536,7 +620,11 @@
       }
 
       trackFailedUpdate(args);
-      trackPrintedReason(args);
+
+      if (level === 'error') {
+        trackPrintedReason(args);
+      }
+
       trackHandledFile(args);
       original.apply(console, args);
     };
