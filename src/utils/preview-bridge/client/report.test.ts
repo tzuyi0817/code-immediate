@@ -1,6 +1,6 @@
 /* eslint-disable no-console -- 測試的對象就是被接管的 console */
 import { PARENT_ORIGIN, receiveFromHost, setupPreviewBridge, withPageGlobal } from '@/test-utils/preview-bridge';
-import { sleep } from '@/utils/common';
+import { isObject } from '@/utils/check-type';
 import {
   createPreviewBridgeScript,
   createPreviewBridgeWritten,
@@ -14,7 +14,7 @@ import clientScript from './index.js?raw';
 /** 主站通知檔案已寫入，並等預覽頁確認完 */
 async function notifyWritten() {
   receiveFromHost(createPreviewBridgeWritten());
-  await sleep(0);
+  await vi.advanceTimersByTimeAsync(0);
 }
 
 describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
@@ -102,6 +102,29 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
     const fetchFile = vi.fn<(url: string) => Promise<Response>>();
     const script = () => new Response('', { headers: { 'content-type': 'text/javascript' } });
     const overlay = document.createElement('vite-error-overlay');
+    const overlayContent = overlay.attachShadow({ mode: 'open' });
+    // Vite 的遮罩自己提供 close，會一併移除鍵盤的監聽
+    Object.assign(overlay, { close: () => overlay.remove() });
+    /**
+     * Vite 送來的錯誤；預設是第一次失敗時的錯誤。
+     * React 的語法錯誤沒有 loc（line 是 null），第一行都一樣，原因與位置寫在後面幾行
+     */
+    const createError = ({
+      file = '/src/Foo.vue',
+      line = 1,
+      message = 'Invalid end tag.',
+    }: { file?: string; line?: number | null; message?: string } = {}) => ({
+      message: `${message}\n1  |  const a = ;\n   |            ^`,
+      id: `${file}?import&t=1`,
+      loc: line === null ? undefined : { file: `${file}?import&t=1`, line, column: 14 },
+    });
+    /** 錯誤遮罩的內容，結構與 Vite 的遮罩相同：訊息不含程式碼片段，檔案路徑不含查詢字串，後面接著位置 */
+    const describeError = ({ message, id, loc }: ReturnType<typeof createError>) => {
+      const file = id.split('?', 1)[0] + (loc ? `:${loc.line}:${loc.column}` : '');
+      const text = message.split('\n1  |', 1)[0];
+
+      overlayContent.innerHTML = `<span class="message-body">${text}</span><pre class="file">${file}</pre>`;
+    };
     /** 與 Vite client 印出的參數相同 */
     const fail = (path: string) => {
       console.error(
@@ -112,12 +135,15 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
     const isStale = () => postMessage.mock.calls.some(([data]: unknown[]) => isPreviewStaleReport(data));
 
     beforeEach(() => {
+      // 要在注入前啟用：腳本一開始就存下原生的 setTimeout
+      vi.useFakeTimers();
       vi.spyOn(console, 'error').mockImplementation(() => {});
       vi.spyOn(console, 'debug').mockImplementation(() => {});
       importModule.mockReset().mockResolvedValue({});
       fetchFile.mockReset().mockImplementation(() => Promise.resolve(script()));
       vi.stubGlobal('parent', { postMessage });
       vi.stubGlobal('fetch', fetchFile);
+      describeError(createError());
       document.body.append(overlay);
       // 測試環境不能在 new Function 裡動態 import，換成替身
       // eslint-disable-next-line sonarjs/code-eval -- 要執行的就是產生出來的腳本文字本身
@@ -127,7 +153,10 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
       )(importModule);
     });
 
-    afterEach(() => overlay.remove());
+    afterEach(() => {
+      vi.useRealTimers();
+      overlay.remove();
+    });
 
     it('錯誤遮罩還在、失敗的檔案已經載得進來時，回報需要重新載入', async () => {
       fail('/src/App.vue');
@@ -165,6 +194,23 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
       await notifyWritten();
 
       expect(isStale()).toBe(false);
+
+      await notifyWritten();
+
+      expect(isStale()).toBe(true);
+    });
+
+    it('監聽不到 Vite 的事件時，顯示執行不了的原因但留著遮罩，改對後才能恢復', async () => {
+      fail('/src/App.tsx');
+      importModule.mockRejectedValueOnce(new Error('boom'));
+      postMessage.mockClear();
+      await notifyWritten();
+
+      expect(postMessage).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ type: 'error', message: expect.stringContaining('boom') }),
+        PARENT_ORIGIN,
+      );
+      expect(overlay).toBeInTheDocument();
 
       await notifyWritten();
 
@@ -232,7 +278,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
 
       it('之後的熱更新沒有再失敗時，不去載入失敗過的檔案；再失敗的照樣確認，而且只監聽一次', async () => {
         fail('/src/Foo.vue');
-        await sleep(0);
+        await vi.advanceTimersByTimeAsync(0);
         update({ applied: ['/src/style.css', '/src/theme.module.css via /src/main.ts', '/src/Main.vue'] });
         await notifyWritten();
 
@@ -260,7 +306,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
         ['正常的元件與沒載入過的檔案引入同一個檔案', { applied: ['/src/Main.vue'], skipped: ['/src/Foo.vue'] }],
       ])('熱更新沒有重試失敗的檔案時，仍確認它：%s', async (_name, updated) => {
         fail('/src/App.vue');
-        await sleep(0);
+        await vi.advanceTimersByTimeAsync(0);
         update(updated);
         await notifyWritten();
 
@@ -269,7 +315,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
 
       it('是否有檔案被略過只看這一次熱更新，不受前一次影響', async () => {
         fail('/src/Foo.vue');
-        await sleep(0);
+        await vi.advanceTimersByTimeAsync(0);
         update({ failed: ['/src/App.vue'], applied: ['/src/Main.vue'] });
         update({ skipped: ['/src/Foo.vue'] });
         await notifyWritten();
@@ -295,7 +341,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
           ],
         ])('有檔案被略過，仍確認失敗的檔案：%s', async (_name, first, followUp) => {
           fail('/src/App.tsx');
-          await sleep(0);
+          await vi.advanceTimersByTimeAsync(0);
           update({ ...first, invalidated: [shared] });
           update(followUp, shared);
           await notifyWritten();
@@ -305,7 +351,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
 
         it('有多個檔案接不下時，等每一個的後續更新都處理完', async () => {
           fail('/src/App.tsx');
-          await sleep(0);
+          await vi.advanceTimersByTimeAsync(0);
           update({ applied: [shared, panel], invalidated: [shared, panel] });
           update({ applied: ['/src/Layout.tsx'] }, panel);
           update({ applied: ['/src/Good.tsx'], skipped: ['/src/Foo.tsx'] }, shared);
@@ -316,7 +362,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
 
         it('沒有檔案被略過時，照樣忘記更早的失敗', async () => {
           fail('/src/Foo.tsx');
-          await sleep(0);
+          await vi.advanceTimersByTimeAsync(0);
           update({ applied: [shared], invalidated: [shared] });
           update({ applied: ['/src/Good.tsx'] }, shared);
           await notifyWritten();
@@ -327,7 +373,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
 
         it('後續的更新還沒來時，更新成功的檔案先忘記自己的失敗', async () => {
           fail(shared);
-          await sleep(0);
+          await vi.advanceTimersByTimeAsync(0);
           update({ applied: [shared], invalidated: [shared] });
           await notifyWritten();
 
@@ -337,7 +383,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
 
         it('沒有收到先前的更新時，後續的更新自己算一次', async () => {
           fail('/src/Foo.tsx');
-          await sleep(0);
+          await vi.advanceTimersByTimeAsync(0);
           update({ applied: ['/src/Good.tsx'] }, shared);
           await notifyWritten();
 
@@ -347,7 +393,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
 
         it('後續的更新沒有來時，下一次熱更新重新判斷', async () => {
           fail('/src/Foo.tsx');
-          await sleep(0);
+          await vi.advanceTimersByTimeAsync(0);
           update({ applied: [shared], skipped: ['/src/Bar.tsx'], invalidated: [shared] });
           update({ applied: ['/src/Main.tsx'] });
           await notifyWritten();
@@ -358,18 +404,19 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
       });
 
       describe('確認失敗的檔案時，仍壞著的檔案讓 Vite 又顯示錯誤遮罩', () => {
-        /** Vite 收到錯誤：先發出事件，再換上新的遮罩 */
-        const showError = () => {
-          emit('vite:error', { err: {} });
+        /** Vite 收到錯誤：先發出事件，再換上新的遮罩；沒指定內容時，和使用者先前看過的是同一個錯誤 */
+        const showError = (content?: Parameters<typeof createError>[0]) => {
+          const err = createError(content);
+
+          emit('vite:error', { err });
           overlay.remove();
+          describeError(err);
           document.body.append(overlay);
         };
 
         beforeEach(async () => {
-          // Vite 的遮罩自己提供 close，會一併移除鍵盤的監聽
-          Object.assign(overlay, { close: () => overlay.remove() });
           fail('/src/App.vue');
-          await sleep(0);
+          await vi.advanceTimersByTimeAsync(0);
           importModule.mockImplementation(() => {
             showError();
 
@@ -380,19 +427,155 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
         it('原本沒有遮罩（例如使用者關掉了）時，收掉它', async () => {
           overlay.remove();
           await notifyWritten();
-          await sleep(0);
+          await vi.advanceTimersByTimeAsync(0);
 
           expect(importModule).toHaveBeenCalled();
           expect(overlay).not.toBeInTheDocument();
+        });
+
+        it.each([
+          ['同一個檔案換了一種錯誤', { message: 'Unexpected token' }],
+          ['同一種錯誤換了位置', { line: 2 }],
+          ['壞的是另一個檔案', { file: '/src/Bar.vue' }],
+        ])('使用者關掉遮罩後，沒看過的錯誤照常顯示，再關掉它才收掉：%s', async (_name, content) => {
+          const showNewError = () => {
+            showError(content);
+
+            return Promise.reject(new TypeError('Failed to fetch'));
+          };
+
+          importModule.mockImplementation(showNewError);
+          overlay.remove();
+          await notifyWritten();
+          await vi.advanceTimersByTimeAsync(0);
+
+          expect(overlay).toBeInTheDocument();
+
+          overlay.remove();
+          await notifyWritten();
+          await vi.advanceTimersByTimeAsync(0);
+
+          expect(overlay).not.toBeInTheDocument();
+        });
+
+        it('沒有位置的錯誤（React 的語法錯誤）只有後面幾行不同時，也當成沒看過的錯誤', async () => {
+          const failWith = (reason: string) => () => {
+            showError({ line: null, message: `Transform failed with 1 error:\n${reason}` });
+
+            return Promise.reject(new TypeError('Failed to fetch'));
+          };
+
+          importModule.mockImplementation(failWith('Unexpected token'));
+          await notifyWritten();
+          await vi.advanceTimersByTimeAsync(0);
+          overlay.remove();
+          importModule.mockImplementation(failWith('Expected `}` but found `EOF`'));
+          await notifyWritten();
+          await vi.advanceTimersByTimeAsync(0);
+
+          expect(overlay).toBeInTheDocument();
+
+          overlay.remove();
+          await notifyWritten();
+          await vi.advanceTimersByTimeAsync(0);
+
+          expect(overlay).not.toBeInTheDocument();
+        });
+
+        it('改成另一個錯誤後又改回原本的錯誤時，照常顯示', async () => {
+          for (const content of [{ line: 2, message: 'Unexpected token' }, {}]) {
+            importModule.mockImplementation(() => {
+              showError(content);
+
+              return Promise.reject(new TypeError('Failed to fetch'));
+            });
+            overlay.remove();
+            await notifyWritten();
+            await vi.advanceTimersByTimeAsync(0);
+
+            expect(overlay).toBeInTheDocument();
+          }
+        });
+
+        it('熱更新時換成另一個錯誤，之後又改回原本的錯誤時，照常顯示', async () => {
+          await notifyWritten();
+          await vi.advanceTimersByTimeAsync(0);
+          overlay.remove();
+          emit('vite:beforeUpdate', { updates: [] });
+          showError({ line: 2, message: 'Unexpected token' });
+          emit('vite:afterUpdate', { updates: [] });
+          await vi.advanceTimersByTimeAsync(0);
+          overlay.remove();
+          await notifyWritten();
+          await vi.advanceTimersByTimeAsync(0);
+
+          expect(overlay).toBeInTheDocument();
+        });
+
+        it.each([
+          ['先到', [{ message: 'Unexpected token' }, { file: '/src/Bar.vue' }]],
+          ['後到', [{ file: '/src/Bar.vue' }, { message: 'Unexpected token' }]],
+        ])('兩個檔案都壞、其中一個換了錯誤時，照常顯示；再關掉後才收掉：新的錯誤%s', async (_name, contents) => {
+          // 先讓使用者看過 Bar.vue 的錯誤
+          showError({ file: '/src/Bar.vue' });
+          await vi.advanceTimersByTimeAsync(0);
+          importModule.mockImplementation(async () => {
+            for (const content of contents) {
+              showError(content);
+              await vi.advanceTimersByTimeAsync(0);
+            }
+
+            throw new TypeError('Failed to fetch');
+          });
+          overlay.remove();
+          await notifyWritten();
+          await vi.advanceTimersByTimeAsync(20);
+
+          expect(overlay).toBeInTheDocument();
+
+          overlay.remove();
+          await notifyWritten();
+          await vi.advanceTimersByTimeAsync(20);
+
+          expect(overlay).not.toBeInTheDocument();
+        });
+
+        it('同一個檔案有兩個錯誤時，關掉遮罩後都不會再出現', async () => {
+          importModule.mockImplementation(async () => {
+            showError();
+            await vi.advanceTimersByTimeAsync(0);
+            showError({ line: 5 });
+
+            throw new TypeError('Failed to fetch');
+          });
+          await notifyWritten();
+          await vi.advanceTimersByTimeAsync(20);
+
+          for (let count = 0; count < 2; count += 1) {
+            overlay.remove();
+            await notifyWritten();
+            await vi.advanceTimersByTimeAsync(20);
+
+            expect(overlay).not.toBeInTheDocument();
+          }
+        });
+
+        it('沒有要確認的檔案時，看過的錯誤也照常顯示', async () => {
+          update({ applied: ['/src/App.vue'] });
+          await notifyWritten();
+          showError();
+          await vi.advanceTimersByTimeAsync(0);
+
+          expect(overlay).toBeInTheDocument();
         });
 
         it('錯誤比檔案的回應晚一點到時，一樣收掉', async () => {
           importModule.mockRejectedValue(new TypeError('Failed to fetch'));
           overlay.remove();
           await notifyWritten();
-          await sleep(50);
+          await vi.advanceTimersByTimeAsync(50);
           showError();
-          await sleep(0);
+          await vi.advanceTimersByTimeAsync(0);
 
           expect(overlay).not.toBeInTheDocument();
         });
@@ -401,9 +584,9 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
           importModule.mockReturnValue(new Promise(() => {}));
           overlay.remove();
           await notifyWritten();
-          await sleep(1300);
+          await vi.advanceTimersByTimeAsync(1300);
           showError();
-          await sleep(0);
+          await vi.advanceTimersByTimeAsync(0);
 
           expect(overlay).toBeInTheDocument();
         });
@@ -416,7 +599,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
           // 接著又存了一次，這時遮罩已經不在
           update(updated);
           await notifyWritten();
-          await sleep(0);
+          await vi.advanceTimersByTimeAsync(0);
 
           expect(importModule).toHaveBeenCalled();
           expect(overlay).toBeInTheDocument();
@@ -426,7 +609,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
           overlay.remove();
           update({ applied: ['/src/style.css'] });
           await notifyWritten();
-          await sleep(0);
+          await vi.advanceTimersByTimeAsync(0);
 
           expect(importModule).toHaveBeenCalled();
           expect(overlay).not.toBeInTheDocument();
@@ -435,13 +618,13 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
         it('Vite 清掉的遮罩照常顯示後，使用者再關掉它，下一次確認就收掉', async () => {
           update({ applied: ['/src/style.css'] });
           await notifyWritten();
-          await sleep(0);
+          await vi.advanceTimersByTimeAsync(0);
 
           expect(overlay).toBeInTheDocument();
 
           overlay.remove();
           await notifyWritten();
-          await sleep(0);
+          await vi.advanceTimersByTimeAsync(0);
 
           expect(overlay).not.toBeInTheDocument();
         });
@@ -450,11 +633,11 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
           importModule.mockRejectedValue(new TypeError('Failed to fetch'));
           overlay.remove();
           await notifyWritten();
-          await sleep(150);
+          await vi.advanceTimersByTimeAsync(150);
           await notifyWritten();
-          await sleep(100);
+          await vi.advanceTimersByTimeAsync(100);
           showError();
-          await sleep(0);
+          await vi.advanceTimersByTimeAsync(0);
 
           expect(overlay).not.toBeInTheDocument();
         });
@@ -463,7 +646,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
           update({ applied: ['/src/style.css'] });
           update({ applied: ['/src/Main.vue'], skipped: ['/src/Foo.vue'] });
           await notifyWritten();
-          await sleep(0);
+          await vi.advanceTimersByTimeAsync(0);
 
           expect(importModule).toHaveBeenCalled();
           expect(overlay).not.toBeInTheDocument();
@@ -472,10 +655,10 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
         it('確認後又有新的熱更新時，新的錯誤照常顯示', async () => {
           overlay.remove();
           await notifyWritten();
-          await sleep(0);
+          await vi.advanceTimersByTimeAsync(0);
           update({ applied: ['/src/style.css'] });
           showError();
-          await sleep(0);
+          await vi.advanceTimersByTimeAsync(0);
 
           expect(overlay).toBeInTheDocument();
         });
@@ -484,7 +667,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
           emit('vite:beforeUpdate', { updates: [] });
           overlay.remove();
           await notifyWritten();
-          await sleep(0);
+          await vi.advanceTimersByTimeAsync(0);
 
           expect(importModule).toHaveBeenCalled();
           expect(overlay).toBeInTheDocument();
@@ -492,7 +675,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
 
         it('原本就有遮罩時留著', async () => {
           await notifyWritten();
-          await sleep(0);
+          await vi.advanceTimersByTimeAsync(0);
 
           expect(importModule).toHaveBeenCalled();
           expect(overlay).toBeInTheDocument();
@@ -501,17 +684,135 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
         it('確認結束後才發生的錯誤，照常顯示遮罩', async () => {
           overlay.remove();
           await notifyWritten();
-          await sleep(250);
+          await vi.advanceTimersByTimeAsync(250);
           showError();
-          await sleep(0);
+          await vi.advanceTimersByTimeAsync(0);
 
           expect(overlay).toBeInTheDocument();
         });
       });
 
+      describe('檔案編譯得過、但執行不了（Vite 不知道，不會更新遮罩）時', () => {
+        const missingExport = (time: number, name = 'default') =>
+          new SyntaxError(`The requested module '/src/Foo.tsx?t=${time}' does not provide an export named '${name}'`);
+        const reportedErrors = () =>
+          postMessage.mock.calls
+            .map(([data]: unknown[]) => data)
+            .filter(data => isObject(data) && data.type === 'error');
+        /** 確認失敗的檔案時，載入的結果；client 本身照常載入 */
+        const failImportWith = (getReason: (url: string) => unknown) => {
+          importModule.mockImplementation(url => Promise.reject(getReason(url)));
+        };
+
+        beforeEach(async () => {
+          fail('/src/App.tsx');
+          await vi.advanceTimersByTimeAsync(0);
+          postMessage.mockClear();
+        });
+
+        it.each([
+          ['缺少匯出', () => missingExport(1), 'does not provide an export named'],
+          ['頂層丟錯', () => new TypeError('boom'), 'boom'],
+          ['丟出的不是 Error', () => 'plain reason', 'plain reason'],
+        ])('在 Console 顯示原因，並收掉已經修好的舊錯誤：%s', async (_name, getReason, message) => {
+          failImportWith(getReason);
+          await notifyWritten();
+
+          expect(reportedErrors()).toEqual([expect.objectContaining({ message: expect.stringContaining(message) })]);
+          expect(overlay).not.toBeInTheDocument();
+          expect(isStale()).toBe(false);
+        });
+
+        it('同一個原因只顯示一次，換了原因才再顯示', async () => {
+          fail('/src/Main.tsx');
+          failImportWith(() => missingExport(1));
+          await notifyWritten();
+          postMessage.mockClear();
+          failImportWith(() => missingExport(2));
+          await notifyWritten();
+
+          expect(reportedErrors()).toEqual([]);
+
+          failImportWith(() => missingExport(3, 'Foo'));
+          await notifyWritten();
+          failImportWith(() => missingExport(4));
+          await notifyWritten();
+
+          expect(reportedErrors()).toHaveLength(2);
+        });
+
+        it('熱更新失敗時 Vite 已經印過的原因不再顯示', async () => {
+          console.error('[vite]', missingExport(1));
+          postMessage.mockClear();
+          failImportWith(() => missingExport(2));
+          await notifyWritten();
+
+          expect(reportedErrors()).toEqual([]);
+        });
+
+        it.each([
+          ['Chrome', 'Failed to fetch dynamically imported module: http://localhost/src/Main.tsx'],
+          ['Firefox', 'error loading dynamically imported module: http://localhost/src/Main.tsx'],
+          ['Safari', 'Importing a module script failed.'],
+        ])('還有檔案編譯不過時，不顯示它載入失敗的訊息，也不收掉遮罩：%s', async (_name, message) => {
+          fail('/src/Main.tsx');
+          postMessage.mockClear();
+          failImportWith(url => (url.startsWith('/src/Main.tsx') ? new TypeError(message) : missingExport(1)));
+          await notifyWritten();
+
+          expect(reportedErrors()).toEqual([
+            expect.objectContaining({ message: expect.stringContaining('does not provide an export named') }),
+          ]);
+          expect(overlay).toBeInTheDocument();
+        });
+
+        it('確認期間 Vite 送來別的錯誤時，留著遮罩', async () => {
+          failImportWith(() => {
+            emit('vite:error', { err: createError({ file: '/src/Lazy.tsx' }) });
+
+            return missingExport(1);
+          });
+          await notifyWritten();
+          await vi.advanceTimersByTimeAsync(0);
+
+          expect(overlay).toBeInTheDocument();
+        });
+
+        it('收掉後又改回原本的錯誤時，照常顯示', async () => {
+          failImportWith(() => missingExport(1));
+          await notifyWritten();
+          failImportWith(() => {
+            emit('vite:error', { err: createError() });
+            document.body.append(overlay);
+
+            return new TypeError('Failed to fetch dynamically imported module: /src/App.tsx');
+          });
+          await notifyWritten();
+          await vi.advanceTimersByTimeAsync(0);
+
+          expect(overlay).toBeInTheDocument();
+        });
+      });
+
+      it('失敗時沒有遮罩（例如匯出的名稱不符），確認時才出現的錯誤照常顯示', async () => {
+        overlay.remove();
+        fail('/src/App.tsx');
+        await vi.advanceTimersByTimeAsync(0);
+        importModule.mockImplementation(() => {
+          emit('vite:error', { err: createError() });
+          document.body.append(overlay);
+
+          return Promise.reject(new TypeError('Failed to fetch'));
+        });
+        await notifyWritten();
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(overlay).toBeInTheDocument();
+      });
+
       it('被略過的只有樣式（例如還沒進入的頁面的樣式）時，照樣忘記更早的失敗', async () => {
         fail('/src/Foo.vue');
-        await sleep(0);
+        await vi.advanceTimersByTimeAsync(0);
         update({ applied: ['/src/Main.vue'], skipped: ['/src/about.css'] });
         await notifyWritten();
 
@@ -523,7 +824,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
         const style = '/src/Main.vue?vue&type=style&index=0&lang.css';
 
         fail(style);
-        await sleep(0);
+        await vi.advanceTimersByTimeAsync(0);
         update({ applied: [style], skipped: ['/src/Foo.vue'] });
         await notifyWritten();
 
@@ -533,7 +834,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
 
       it('同一次熱更新裡，其他檔案套用成功不會讓失敗的檔案被忘記', async () => {
         fail('/src/Foo.vue');
-        await sleep(0);
+        await vi.advanceTimersByTimeAsync(0);
         update({ failed: ['/src/App.vue'], applied: ['/src/Main.vue'] });
         await notifyWritten();
 
@@ -554,7 +855,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
         importModule.mockRejectedValueOnce(new TypeError('Failed to fetch'));
         fail('/src/Foo.vue');
         overlay.remove();
-        await sleep(0);
+        await vi.advanceTimersByTimeAsync(0);
         await notifyWritten();
 
         expect(fetchFile).not.toHaveBeenCalled();

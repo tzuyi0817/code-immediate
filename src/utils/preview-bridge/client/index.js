@@ -34,18 +34,33 @@
   const VITE_UPDATED = 'hot updated: ';
   /** 樣式檔的路徑，包含 .vue 裡的 style（結尾是 lang.css）；與 Vite 的 CSS_LANGS_RE 相同 */
   const STYLE_PATH = /\.(?:css|less|sass|scss|styl|stylus|pcss|postcss|sss)(?:$|\?)/u;
+  /** 錯誤訊息裡的程式碼片段，例如「1  |  const a = ;」與標示位置的「   |  ^」；與 Vite 的遮罩拿掉的相同 */
+  const CODE_FRAME = /^(?:>?\s*\d+\s+\|.*|\s+\|\s*\^.*)$/u;
+  /** 模組抓不到時的錯誤訊息，各瀏覽器不同：檔案或它引入的檔案編譯不過，原因由 Vite 另外通知 */
+  const FETCH_FAILURE =
+    /^(?:Failed to fetch|error loading dynamically imported module|Importing a module script failed|NetworkError|Load failed)/u;
   /** Vite 的錯誤遮罩；熱更新接得上時 Vite 會自己拿掉它 */
   const VITE_ERROR_OVERLAY = 'vite-error-overlay';
   /** Vite 注入頁面的 client；設了 base 時路徑前面會多一段，所以只比對結尾 */
   const VITE_CLIENT_SELECTOR = 'script[type="module"][src$="/@vite/client"]';
   /** 熱更新失敗的檔案，以及失敗時的 updateCount */
   const failedUpdates = new Map();
+  /** 每個檔案先前出現過的錯誤，用來分辨確認時冒出來的是同一個，還是使用者沒看過的新錯誤；同一個檔案可能有好幾個 */
+  const shownErrors = new Map();
+  /** 這一次熱更新或確認裡，每個檔案出現的錯誤；下一次開始時才取代 shownErrors 裡同一個檔案的 */
+  const currentErrors = new Map();
+  /** 確認結束後再等多久：Vite 以 WebSocket 通知錯誤，可能比檔案的回應晚到 */
+  const OVERLAY_GRACE = 200;
+  /** 安靜確認的時間上限：檔案可能一直載入不完，不能因此收掉之後真的錯誤 */
+  const QUIET_LIMIT = 1000;
   /** Vite 送來第幾次熱更新；同一次可能包含多個檔案 */
   let updateCount = 0;
   /** 這一次熱更新裡，頁面處理過的檔案；頁面沒有載入的檔案會被 Vite 略過，不在裡面 */
   let handledFiles = [];
   /** 這一次熱更新裡，Vite 送來的更新；頁面不一定都處理 */
   let sentUpdates = [];
+  /** 這一次熱更新或確認裡，有沒有使用者沒看過的錯誤 */
+  let hasNewError = false;
   /**
    * 還有幾則後續的更新沒到。React 的元件檔改了匯出時接不下更新，會請 Vite 再送一則給引入它的檔案（invalidate），
    * 所以存一次檔會分成好幾則，到齊後才一起判斷；一直沒來的話，由下一次熱更新重新算起。
@@ -57,15 +72,13 @@
   let hadOverlay = false;
   /**
    * 遮罩是否被沒有更新到任何腳本的熱更新清掉；壞的檔案還沒恢復，再出錯時要照常顯示。
-   * 有腳本更新成功時，分不出壞的檔案還有沒有人用，一律當成沒有，所以仍有人用的也不會再顯示遮罩，直到改對為止。
+   * 有腳本更新成功時，分不出壞的檔案還有沒有人用，一律當成沒有，所以仍有人用的也不會再顯示同一個錯誤，直到改對為止。
    */
   let isClearedEarly = false;
-  /** 正在進行的安靜確認：開始時不該有錯誤遮罩，所以期間冒出來的是確認造成的，要收掉 */
+  /** 正在進行的安靜確認：開始時不該有錯誤遮罩，所以期間又冒出來的同一個錯誤是確認造成的，要收掉 */
   let quietCheck = null;
-  /** 確認結束後再等多久：Vite 以 WebSocket 通知錯誤，可能比檔案的回應晚到 */
-  const OVERLAY_GRACE = 200;
-  /** 安靜確認的時間上限：檔案可能一直載入不完，不能因此收掉之後真的錯誤 */
-  const QUIET_LIMIT = 1000;
+  /** 最近一次在 Console 顯示過的、檔案執行不了的原因；仍壞著時每次寫入都會確認，不重複顯示 */
+  let shownReasons = new Set();
   /** 是否監聽到 Vite 的熱更新，由它決定何時忘記 failedUpdates；監聽不到時改看錯誤遮罩還在不在 */
   let isWatchingUpdates = false;
   /**
@@ -284,6 +297,51 @@
     }
   }
 
+  /**
+   * 記下出現的錯誤。要比對整段訊息：React 的語法錯誤沒有位置，第一行也都一樣，原因寫在後面幾行。
+   * Vite 的遮罩會拿掉訊息裡的程式碼片段，事件送來的則沒有，所以先濾掉再比。
+   *
+   * @param location 與遮罩顯示的相同：/src/Foo.vue:1:14，沒有位置時只有路徑
+   */
+  function trackError(location, message) {
+    const file = location.replace(/:\d+:\d+$/u, '');
+    const lines = message.split('\n').filter(line => !CODE_FRAME.test(line));
+    const text = `${location}\n${lines.join('\n').trim()}`;
+
+    if (!shownErrors.get(file)?.has(text)) {
+      hasNewError = true;
+    }
+
+    currentErrors.set(file, new Set([...(currentErrors.get(file) ?? []), text]));
+  }
+
+  /** Vite 以 vite:error 事件送來的錯誤；路徑與位置的取法和 Vite 的遮罩相同 */
+  function trackViteError({ id, loc, message = '' }) {
+    const [file] = (loc?.file || id || 'unknown file').split('?', 1);
+    const fileOnly = id ? file : '';
+
+    trackError(loc ? `${file}:${loc.line}:${loc.column}` : fileOnly, message);
+  }
+
+  /** 開始監聽前就顯示的錯誤：第一次失敗時，遮罩可能已經在了，只能從它的內容讀 */
+  function trackOverlay() {
+    const root = document.querySelector(VITE_ERROR_OVERLAY)?.shadowRoot;
+
+    if (!root) return;
+
+    trackError(root.querySelector('.file')?.textContent ?? '', root.querySelector('.message-body')?.textContent ?? '');
+  }
+
+  /** 新的一次熱更新或確認開始：先前出現的錯誤都算看過了 */
+  function startErrorRound() {
+    for (const [file, errors] of currentErrors) {
+      shownErrors.set(file, errors);
+    }
+
+    currentErrors.clear();
+    hasNewError = false;
+  }
+
   /** 專案在 Vite 設定的 base，不含結尾的斜線；沒設或找不到 client 時是空字串 */
   function getBase() {
     const client = document.querySelector(VITE_CLIENT_SELECTOR);
@@ -324,17 +382,25 @@
         handledFiles = [];
         sentUpdates = updates;
         pendingFollowUps = 0;
+        startErrorRound();
       });
       hot.on('vite:invalidate', () => {
         pendingFollowUps += 1;
       });
       hot.on('vite:afterUpdate', forgetEarlierFailures);
-      hot.on('vite:error', () => {
-        // Vite 發出事件後才放上遮罩，所以等它放好再收掉
-        if (quietCheck) {
-          nativeSetTimeout(() => document.querySelector(VITE_ERROR_OVERLAY)?.close?.(), 0);
-        }
+      hot.on('vite:error', ({ err }) => {
+        const isQuiet = quietCheck !== null;
+
+        trackViteError(err);
+        // Vite 發出事件後才放上遮罩，所以等它放好再收掉。
+        // 有新的錯誤就留著遮罩：好幾個檔案都壞時，放上的可能是看過的那一個，但收掉會讓使用者以為沒有錯
+        nativeSetTimeout(() => {
+          if (isQuiet && !hasNewError) {
+            document.querySelector(VITE_ERROR_OVERLAY)?.close?.();
+          }
+        }, 0);
       });
+      trackOverlay();
     } catch {
       isWatchingUpdates = false;
     }
@@ -363,6 +429,50 @@
     return ok;
   }
 
+  /** 載入失敗的原因，用來比對是不是同一個；路徑裡的 t 每次載入都不同，先拿掉 */
+  function describeReason(reason) {
+    return format(reason instanceof NativeError ? `${reason.name}: ${reason.message}` : reason).replaceAll(
+      /[?&]t=\d+/g,
+      '',
+    );
+  }
+
+  /** 熱更新失敗時，Vite 會先自己印出原因：console.error('[vite]', error) */
+  function trackPrintedReason([prefix, reason]) {
+    if (prefix === VITE_PREFIX && reason instanceof NativeError) {
+      shownReasons.add(describeReason(reason));
+    }
+  }
+
+  /**
+   * 檔案編譯得過、但執行不了時（缺少匯出，或頂層丟錯），Vite 不知道，所以由這裡在 Console 顯示原因。
+   * 遮罩若還在，上面的是已經修好的錯誤，要收掉；監聽不到 Vite 的事件時例外，那時要靠遮罩判斷恢復了沒有。
+   */
+  function reportReasons(results) {
+    const isFetchFailure = ({ reason }) => reason instanceof NativeError && FETCH_FAILURE.test(reason.message);
+    const failures = results.filter(({ status }) => status === 'rejected');
+    const reasons = new Map(
+      failures.filter(failure => !isFetchFailure(failure)).map(({ reason }) => [describeReason(reason), reason]),
+    );
+    const isCompiled = results.every(
+      result => result.value || (result.status === 'rejected' && !isFetchFailure(result)),
+    );
+
+    for (const [text, reason] of reasons) {
+      if (!shownReasons.has(text)) console.error(reason);
+    }
+
+    shownReasons = new Set(reasons.keys());
+
+    const hasNewViteError = currentErrors.size > 0;
+
+    if (reasons.size === 0 || !isCompiled || !isWatchingUpdates || hasNewViteError) return;
+
+    document.querySelector(VITE_ERROR_OVERLAY)?.close?.();
+    // 錯誤都修好了，之後又出現同一個時要照常顯示
+    shownErrors.clear();
+  }
+
   /** 確認結束或太久時，不再收掉錯誤遮罩；這段期間若已開始別的確認，由它自己結束 */
   async function endQuietCheck(checks) {
     const wait = ms => new Promise(resolve => nativeSetTimeout(resolve, ms));
@@ -377,10 +487,13 @@
    * 熱更新失敗的原因若是引入了從沒載入成功過的檔案，改對後者時 Vite 不會通知頁面，畫面會一直停在舊的。
    * 所以檔案寫入後，確認失敗的檔案現在載不載得進來：可以就請主站重新載入頁面，
    * 仍是壞的就留著目前的畫面與狀態。
-   * 載入仍壞著的檔案會讓 Vite 又顯示錯誤遮罩；原本沒有遮罩時（使用者關掉了，或壞的檔案沒有人用了）要收掉它，
-   * 不能讓確認這件事蓋住正常的頁面。被 isClearedEarly 那種更新清掉的除外，否則使用者看不出程式仍是壞的。
+   * 載入仍壞著的檔案會讓 Vite 又顯示錯誤遮罩；原本沒有遮罩時（使用者關掉了，或壞的檔案沒有人用了）要收掉同一個錯誤，
+   * 不能讓確認這件事蓋住正常的頁面。使用者沒看過的錯誤，以及被 isClearedEarly 那種更新清掉的除外，
+   * 否則使用者看不出程式仍是壞的。
    */
   async function checkFailedUpdates() {
+    if (failedUpdates.size === 0) return;
+
     const hasOverlay = Boolean(document.querySelector(VITE_ERROR_OVERLAY));
 
     // 監聽不到 Vite 的事件時，遮罩不在就當成已經恢復，或壞的檔案沒有人用了；這時再去載入它，會把遮罩叫回來又收不掉
@@ -395,11 +508,17 @@
 
     quietCheck = hasOverlay || isClearedEarly || isUpdating ? null : checks;
     isClearedEarly = false;
+    startErrorRound();
     void endQuietCheck(checks);
 
     const results = await checks;
 
-    if (failedUpdates.size > 0 && results.every(({ value }) => value)) {
+    // 確認期間可能已由熱更新恢復，或檔案都刪除了
+    if (failedUpdates.size === 0) return;
+
+    reportReasons(results);
+
+    if (results.every(({ value }) => value)) {
       send('stale', '');
     }
   }
@@ -417,6 +536,7 @@
       }
 
       trackFailedUpdate(args);
+      trackPrintedReason(args);
       trackHandledFile(args);
       original.apply(console, args);
     };
