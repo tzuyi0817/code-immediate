@@ -179,15 +179,22 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
           if (event === name) listener(payload);
         }
       };
-      /** Vite 收到一次熱更新：發出事件，逐一套用，再發出事件；頁面沒載入過的檔案（skipped）會略過，什麼都不印 */
-      const update = ({ failed = [], applied = [], skipped = [] }: Partial<Record<string, string[]>>) => {
+      /**
+       * Vite 收到一次熱更新：發出事件，逐一套用，再發出事件；頁面沒載入過的檔案（skipped）會略過，什麼都不印。
+       * 套用後才發現自己接不下來的檔案（invalidated）會請 Vite 再送一次更新給引入它的檔案，那一次帶有 firstInvalidatedBy
+       */
+      const update = (
+        { failed = [], applied = [], skipped = [], invalidated = [] }: Partial<Record<string, string[]>>,
+        firstInvalidatedBy?: string,
+      ) => {
         const payload = {
           updates: [
             ...[...new Set([...failed, ...applied, ...skipped])].map(path => ({
               type: 'js-update',
-              path,
               // 由引入它的檔案接手時，印出的是「更新的檔案 via 接手的檔案」
+              path: path.split(' via ').at(-1),
               acceptedPath: path.split(' via ', 1)[0],
+              firstInvalidatedBy,
             })),
             // 以 <link> 引入的樣式：Vite 另外印一種訊息，不算被略過
             { type: 'css-update', path: '/public/link.css', acceptedPath: '/public/link.css' },
@@ -195,7 +202,10 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
         };
 
         emit('vite:beforeUpdate', payload);
+        // Vite 收到任何更新都會先清掉錯誤遮罩
+        overlay.remove();
         for (const path of failed) fail(path);
+        for (const path of invalidated) emit('vite:invalidate', { path });
         for (const path of [...failed, ...applied]) console.debug('[vite]', `hot updated: ${path}`);
         emit('vite:afterUpdate', payload);
       };
@@ -223,7 +233,7 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
       it('之後的熱更新沒有再失敗時，不去載入失敗過的檔案；再失敗的照樣確認，而且只監聽一次', async () => {
         fail('/src/Foo.vue');
         await sleep(0);
-        update({ applied: ['/src/style.css', '/src/Main.vue'] });
+        update({ applied: ['/src/style.css', '/src/theme.module.css via /src/main.ts', '/src/Main.vue'] });
         await notifyWritten();
 
         expect(fetchFile).not.toHaveBeenCalled();
@@ -232,7 +242,12 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
         await notifyWritten();
 
         expect(fetchFile).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^\/src\/App\.vue/));
-        expect(on.mock.calls.map(([event]) => event)).toEqual(['vite:beforeUpdate', 'vite:afterUpdate']);
+        expect(on.mock.calls.map(([event]) => event)).toEqual([
+          'vite:beforeUpdate',
+          'vite:invalidate',
+          'vite:afterUpdate',
+          'vite:error',
+        ]);
         expect(isStale()).toBe(true);
       });
 
@@ -261,6 +276,237 @@ describe('預覽頁內的橋接腳本：回報載入與出錯', () => {
 
         expect(fetchFile).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^\/src\/App\.vue/));
         expect(isStale()).toBe(true);
+      });
+
+      describe('React 的元件檔接不下更新，Vite 再送一次給引入它的檔案時，兩次一起判斷', () => {
+        const shared = '/src/shared.tsx';
+        const panel = '/src/Panel.tsx';
+
+        it.each([
+          [
+            '後續的更新才有檔案被略過',
+            { applied: [shared] },
+            { applied: ['/src/Good.tsx'], skipped: ['/src/Foo.tsx'] },
+          ],
+          [
+            '先前的更新就有檔案被略過',
+            { applied: [shared], skipped: ['/src/Bar.tsx'] },
+            { applied: ['/src/Layout.tsx'] },
+          ],
+        ])('有檔案被略過，仍確認失敗的檔案：%s', async (_name, first, followUp) => {
+          fail('/src/App.tsx');
+          await sleep(0);
+          update({ ...first, invalidated: [shared] });
+          update(followUp, shared);
+          await notifyWritten();
+
+          expect(isStale()).toBe(true);
+        });
+
+        it('有多個檔案接不下時，等每一個的後續更新都處理完', async () => {
+          fail('/src/App.tsx');
+          await sleep(0);
+          update({ applied: [shared, panel], invalidated: [shared, panel] });
+          update({ applied: ['/src/Layout.tsx'] }, panel);
+          update({ applied: ['/src/Good.tsx'], skipped: ['/src/Foo.tsx'] }, shared);
+          await notifyWritten();
+
+          expect(isStale()).toBe(true);
+        });
+
+        it('沒有檔案被略過時，照樣忘記更早的失敗', async () => {
+          fail('/src/Foo.tsx');
+          await sleep(0);
+          update({ applied: [shared], invalidated: [shared] });
+          update({ applied: ['/src/Good.tsx'] }, shared);
+          await notifyWritten();
+
+          expect(fetchFile).not.toHaveBeenCalled();
+          expect(isStale()).toBe(false);
+        });
+
+        it('後續的更新還沒來時，更新成功的檔案先忘記自己的失敗', async () => {
+          fail(shared);
+          await sleep(0);
+          update({ applied: [shared], invalidated: [shared] });
+          await notifyWritten();
+
+          expect(fetchFile).not.toHaveBeenCalled();
+          expect(isStale()).toBe(false);
+        });
+
+        it('沒有收到先前的更新時，後續的更新自己算一次', async () => {
+          fail('/src/Foo.tsx');
+          await sleep(0);
+          update({ applied: ['/src/Good.tsx'] }, shared);
+          await notifyWritten();
+
+          expect(fetchFile).not.toHaveBeenCalled();
+          expect(isStale()).toBe(false);
+        });
+
+        it('後續的更新沒有來時，下一次熱更新重新判斷', async () => {
+          fail('/src/Foo.tsx');
+          await sleep(0);
+          update({ applied: [shared], skipped: ['/src/Bar.tsx'], invalidated: [shared] });
+          update({ applied: ['/src/Main.tsx'] });
+          await notifyWritten();
+
+          expect(fetchFile).not.toHaveBeenCalled();
+          expect(isStale()).toBe(false);
+        });
+      });
+
+      describe('確認失敗的檔案時，仍壞著的檔案讓 Vite 又顯示錯誤遮罩', () => {
+        /** Vite 收到錯誤：先發出事件，再換上新的遮罩 */
+        const showError = () => {
+          emit('vite:error', { err: {} });
+          overlay.remove();
+          document.body.append(overlay);
+        };
+
+        beforeEach(async () => {
+          // Vite 的遮罩自己提供 close，會一併移除鍵盤的監聽
+          Object.assign(overlay, { close: () => overlay.remove() });
+          fail('/src/App.vue');
+          await sleep(0);
+          importModule.mockImplementation(() => {
+            showError();
+
+            return Promise.reject(new TypeError('Failed to fetch'));
+          });
+        });
+
+        it('原本沒有遮罩（例如使用者關掉了）時，收掉它', async () => {
+          overlay.remove();
+          await notifyWritten();
+          await sleep(0);
+
+          expect(importModule).toHaveBeenCalled();
+          expect(overlay).not.toBeInTheDocument();
+        });
+
+        it('錯誤比檔案的回應晚一點到時，一樣收掉', async () => {
+          importModule.mockRejectedValue(new TypeError('Failed to fetch'));
+          overlay.remove();
+          await notifyWritten();
+          await sleep(50);
+          showError();
+          await sleep(0);
+
+          expect(overlay).not.toBeInTheDocument();
+        });
+
+        it('檔案一直載入不完時，不會一直收掉之後的錯誤', async () => {
+          importModule.mockReturnValue(new Promise(() => {}));
+          overlay.remove();
+          await notifyWritten();
+          await sleep(1300);
+          showError();
+          await sleep(0);
+
+          expect(overlay).toBeInTheDocument();
+        });
+
+        it.each([
+          ['清掉它的更新只有樣式（例如 Tailwind 掃描到檔案變了）', { applied: ['/src/style.css'] }],
+          ['清掉它的更新全部被略過', { skipped: ['/src/Foo.vue'] }],
+        ])('遮罩是 Vite 自己清掉的，檔案仍是壞的時照常顯示：%s', async (_name, updated) => {
+          update(updated);
+          // 接著又存了一次，這時遮罩已經不在
+          update(updated);
+          await notifyWritten();
+          await sleep(0);
+
+          expect(importModule).toHaveBeenCalled();
+          expect(overlay).toBeInTheDocument();
+        });
+
+        it('使用者關掉遮罩後，只有樣式的更新不會讓它再出現', async () => {
+          overlay.remove();
+          update({ applied: ['/src/style.css'] });
+          await notifyWritten();
+          await sleep(0);
+
+          expect(importModule).toHaveBeenCalled();
+          expect(overlay).not.toBeInTheDocument();
+        });
+
+        it('Vite 清掉的遮罩照常顯示後，使用者再關掉它，下一次確認就收掉', async () => {
+          update({ applied: ['/src/style.css'] });
+          await notifyWritten();
+          await sleep(0);
+
+          expect(overlay).toBeInTheDocument();
+
+          overlay.remove();
+          await notifyWritten();
+          await sleep(0);
+
+          expect(overlay).not.toBeInTheDocument();
+        });
+
+        it('前一次確認結束時，不影響剛開始的確認', async () => {
+          importModule.mockRejectedValue(new TypeError('Failed to fetch'));
+          overlay.remove();
+          await notifyWritten();
+          await sleep(150);
+          await notifyWritten();
+          await sleep(100);
+          showError();
+          await sleep(0);
+
+          expect(overlay).not.toBeInTheDocument();
+        });
+
+        it('樣式的更新清掉遮罩後，又有元件更新成功時，收掉它', async () => {
+          update({ applied: ['/src/style.css'] });
+          update({ applied: ['/src/Main.vue'], skipped: ['/src/Foo.vue'] });
+          await notifyWritten();
+          await sleep(0);
+
+          expect(importModule).toHaveBeenCalled();
+          expect(overlay).not.toBeInTheDocument();
+        });
+
+        it('確認後又有新的熱更新時，新的錯誤照常顯示', async () => {
+          overlay.remove();
+          await notifyWritten();
+          await sleep(0);
+          update({ applied: ['/src/style.css'] });
+          showError();
+          await sleep(0);
+
+          expect(overlay).toBeInTheDocument();
+        });
+
+        it('熱更新還沒處理完時，不收掉它的錯誤', async () => {
+          emit('vite:beforeUpdate', { updates: [] });
+          overlay.remove();
+          await notifyWritten();
+          await sleep(0);
+
+          expect(importModule).toHaveBeenCalled();
+          expect(overlay).toBeInTheDocument();
+        });
+
+        it('原本就有遮罩時留著', async () => {
+          await notifyWritten();
+          await sleep(0);
+
+          expect(importModule).toHaveBeenCalled();
+          expect(overlay).toBeInTheDocument();
+        });
+
+        it('確認結束後才發生的錯誤，照常顯示遮罩', async () => {
+          overlay.remove();
+          await notifyWritten();
+          await sleep(250);
+          showError();
+          await sleep(0);
+
+          expect(overlay).toBeInTheDocument();
+        });
       });
 
       it('被略過的只有樣式（例如還沒進入的頁面的樣式）時，照樣忘記更早的失敗', async () => {

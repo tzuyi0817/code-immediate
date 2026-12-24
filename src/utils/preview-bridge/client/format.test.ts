@@ -5,8 +5,9 @@ import { PREVIEW_BRIDGE_LEVELS, PREVIEW_BRIDGE_SOURCE } from '..';
 describe('預覽頁內的橋接腳本：Console 內容的呈現', () => {
   const { inject, postMessage } = setupPreviewBridge();
 
-  it('Vite client 的連線與 HMR 除錯訊息不傳給主站，但照常印在預覽頁自己的 console', () => {
+  it('Vite client 例行的連線與 HMR 訊息不傳給主站，但照常印在預覽頁自己的 console', () => {
     const original = console.debug;
+    const originalLog = console.log;
 
     inject();
     // 直接寫成一個字串的（connecting、connected、css hot updated）
@@ -14,20 +15,25 @@ describe('預覽頁內的橋接腳本：Console 內容的呈現', () => {
     console.debug('[vite] css hot updated: /src/style.css');
     // 經 HMR logger 印的：`console.debug("[vite]", ...msg)`，前綴是獨立的第一個參數
     console.debug('[vite]', 'hot updated: /src/main.ts');
+    // Vite 重啟時的斷線訊息是以 console.log 印的
+    console.log('[vite] server connection lost. Polling for restart...');
 
     expect(postMessage).not.toHaveBeenCalled();
     expect(original).toHaveBeenCalledTimes(3);
+    expect(originalLog).toHaveBeenCalledTimes(1);
   });
 
   it('Vite 的錯誤與使用者自己的 debug 照常傳給主站', () => {
     inject();
     console.error('[vite] Internal Server Error');
     console.debug('[vite]-like but mine', 1);
+    console.log('[vite] mine');
     console.debug('my debug');
 
     expect(postMessage.mock.calls.map(([data]: unknown[]) => data)).toEqual([
       expect.objectContaining({ type: 'error', message: '[vite] Internal Server Error' }),
       expect.objectContaining({ type: 'debug', message: '[vite]-like but mine 1' }),
+      expect.objectContaining({ type: 'log', message: '[vite] mine' }),
       expect.objectContaining({ type: 'debug', message: 'my debug' }),
     ]);
   });

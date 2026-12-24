@@ -19,10 +19,13 @@
   const NativeElement = Element;
   const NativeScriptElement = HTMLScriptElement;
   const nativeFetch = fetch;
+  const nativeSetTimeout = setTimeout;
   const SOURCE = 'code-immediate-preview';
   const HOST_SOURCE = 'code-immediate-host';
   const LEVELS = ['log', 'info', 'warn', 'error', 'debug'];
   const VITE_PREFIX = '[vite]';
+  /** Vite 重啟（例如改了 vite.config.ts）時以 console.log 印出的訊息開頭；重啟完它會自己重新載入頁面 */
+  const VITE_CONNECTION_LOST = '[vite] server connection lost.';
   /** Vue 熱更新失敗時以 console.warn 印出的訊息；錯誤被 Vue 接住，不會觸發 error 事件 */
   const VUE_HMR_FAILURE = '[HMR] Something went wrong during Vue component hot-reload. Full reload required.';
   /** Vite client 熱更新失敗時以 console.error 印出的訊息，後面接著檔案的路徑 */
@@ -41,6 +44,28 @@
   let updateCount = 0;
   /** 這一次熱更新裡，頁面處理過的檔案；頁面沒有載入的檔案會被 Vite 略過，不在裡面 */
   let handledFiles = [];
+  /** 這一次熱更新裡，Vite 送來的更新；頁面不一定都處理 */
+  let sentUpdates = [];
+  /**
+   * 還有幾則後續的更新沒到。React 的元件檔改了匯出時接不下更新，會請 Vite 再送一則給引入它的檔案（invalidate），
+   * 所以存一次檔會分成好幾則，到齊後才一起判斷；一直沒來的話，由下一次熱更新重新算起。
+   */
+  let pendingFollowUps = 0;
+  /** 熱更新是否還沒處理完；這時的錯誤可能是它造成的 */
+  let isUpdating = false;
+  /** 熱更新開始時有沒有錯誤遮罩；Vite 收到任何更新都會先清掉遮罩 */
+  let hadOverlay = false;
+  /**
+   * 遮罩是否被沒有更新到任何腳本的熱更新清掉；壞的檔案還沒恢復，再出錯時要照常顯示。
+   * 有腳本更新成功時，分不出壞的檔案還有沒有人用，一律當成沒有，所以仍有人用的也不會再顯示遮罩，直到改對為止。
+   */
+  let isClearedEarly = false;
+  /** 正在進行的安靜確認：開始時不該有錯誤遮罩，所以期間冒出來的是確認造成的，要收掉 */
+  let quietCheck = null;
+  /** 確認結束後再等多久：Vite 以 WebSocket 通知錯誤，可能比檔案的回應晚到 */
+  const OVERLAY_GRACE = 200;
+  /** 安靜確認的時間上限：檔案可能一直載入不完，不能因此收掉之後真的錯誤 */
+  const QUIET_LIMIT = 1000;
   /** 是否監聽到 Vite 的熱更新，由它決定何時忘記 failedUpdates；監聽不到時改看錯誤遮罩還在不在 */
   let isWatchingUpdates = false;
   /**
@@ -190,15 +215,17 @@
   }
 
   /**
-   * Vite client 的連線與 HMR 狀態（`[vite] connecting...`、`[vite] hot updated: …`）：每次載入與存檔都會印，
+   * Vite client 的連線與 HMR 狀態（`[vite] connecting...`、`[vite] hot updated: …`）：每次載入、存檔與重啟都會印，
    * 對使用者是雜訊，只留在預覽頁自己的 console。Vite 的 error、warn 仍會傳，那些是使用者需要知道的。
+   * 斷線的那一則以 console.log 印，其餘例行的狀態以 console.debug 印；其他以 [vite] 開頭的可能是使用者自己印的，
+   * 或是 Vite 的設定建議，不略過。
    */
-  function isViteDebug(level, args) {
-    const [first] = args;
+  function isViteStatus(level, [first]) {
+    if (typeof first !== 'string') return false;
 
-    return (
-      level === 'debug' && (first === VITE_PREFIX || (typeof first === 'string' && first.startsWith(`${VITE_PREFIX} `)))
-    );
+    if (level === 'log') return first.startsWith(VITE_CONNECTION_LOST);
+
+    return level === 'debug' && (first === VITE_PREFIX || first.startsWith(`${VITE_PREFIX} `));
   }
 
   /** 告訴主站頁面出過錯：畫面可能已經損壞，熱更新接不回去，由主站在下一次寫入檔案後重新載入 */
@@ -233,20 +260,25 @@
   /**
    * 一次熱更新結束後，忘記更早的失敗：再失敗的會重新記下來，沒有的多半是恢復了，或壞的檔案沒有人用了。
    * 仍壞著的也可能被忘記，這時不會自動恢復：更新的是不相干的檔案，或壞的檔案編譯不過而不在 Vite 的更新清單裡。
-   * 下面兩種更新不代表其他檔案恢復了，只忘記更新到的檔案自己的失敗：
+   * 下面幾種更新不代表其他檔案恢復了，只忘記更新到的檔案自己的失敗：
    * - 只有樣式：Tailwind 這類工具在任何檔案寫入後都會更新樣式。
    * - 有檔案被略過：改對的檔案同時被正常的元件與沒載入成功過的元件引入時，Vite 只更新前者。
    *   被略過的樣式不算：Tailwind 每次都會更新還沒進入的頁面的樣式，算進來就永遠忘不掉。
+   * - 後續的更新還沒到齊：略過的檔案可能在後面。
    */
-  function forgetEarlierFailures(updates) {
+  function forgetEarlierFailures() {
     const isScript = file => !STYLE_PATH.test(file);
     const handledScripts = handledFiles.filter(isScript);
-    const sentScripts = updates.filter(({ type, acceptedPath }) => type === 'js-update' && isScript(acceptedPath));
+    const sentScripts = sentUpdates.filter(({ type, acceptedPath }) => type === 'js-update' && isScript(acceptedPath));
     const isSkipped = handledScripts.length < sentScripts.length;
     const isStyleOnly = handledScripts.length === 0;
+    const isRecovered = pendingFollowUps === 0 && !isSkipped && !isStyleOnly;
+
+    isUpdating = false;
+    isClearedEarly = isStyleOnly && (hadOverlay || isClearedEarly);
 
     for (const [file, failedAt] of failedUpdates) {
-      if (failedAt < updateCount && ((!isSkipped && !isStyleOnly) || handledFiles.includes(file))) {
+      if (failedAt < updateCount && (isRecovered || handledFiles.includes(file))) {
         failedUpdates.delete(file);
       }
     }
@@ -275,11 +307,34 @@
       const { createHotContext } = await import(client.src);
       const hot = createHotContext(SOURCE);
 
-      hot.on('vite:beforeUpdate', () => {
+      hot.on('vite:beforeUpdate', ({ updates }) => {
+        isUpdating = true;
+        hadOverlay = Boolean(document.querySelector(VITE_ERROR_OVERLAY));
+        quietCheck = null;
+
+        if (pendingFollowUps > 0 && updates.some(({ firstInvalidatedBy }) => firstInvalidatedBy)) {
+          pendingFollowUps -= 1;
+          sentUpdates = [...sentUpdates, ...updates];
+
+          return;
+        }
+
+        // 新的一次熱更新；上一次的後續更新若一直沒來，也不再等
         updateCount += 1;
         handledFiles = [];
+        sentUpdates = updates;
+        pendingFollowUps = 0;
       });
-      hot.on('vite:afterUpdate', ({ updates }) => forgetEarlierFailures(updates));
+      hot.on('vite:invalidate', () => {
+        pendingFollowUps += 1;
+      });
+      hot.on('vite:afterUpdate', forgetEarlierFailures);
+      hot.on('vite:error', () => {
+        // Vite 發出事件後才放上遮罩，所以等它放好再收掉
+        if (quietCheck) {
+          nativeSetTimeout(() => document.querySelector(VITE_ERROR_OVERLAY)?.close?.(), 0);
+        }
+      });
     } catch {
       isWatchingUpdates = false;
     }
@@ -308,27 +363,44 @@
     return ok;
   }
 
+  /** 確認結束或太久時，不再收掉錯誤遮罩；這段期間若已開始別的確認，由它自己結束 */
+  async function endQuietCheck(checks) {
+    const wait = ms => new Promise(resolve => nativeSetTimeout(resolve, ms));
+
+    await Promise.race([checks, wait(QUIET_LIMIT)]);
+    await wait(OVERLAY_GRACE);
+
+    if (quietCheck === checks) quietCheck = null;
+  }
+
   /**
    * 熱更新失敗的原因若是引入了從沒載入成功過的檔案，改對後者時 Vite 不會通知頁面，畫面會一直停在舊的。
    * 所以檔案寫入後，確認失敗的檔案現在載不載得進來：可以就請主站重新載入頁面，
    * 仍是壞的就留著目前的畫面與狀態。
+   * 載入仍壞著的檔案會讓 Vite 又顯示錯誤遮罩；原本沒有遮罩時（使用者關掉了，或壞的檔案沒有人用了）要收掉它，
+   * 不能讓確認這件事蓋住正常的頁面。被 isClearedEarly 那種更新清掉的除外，否則使用者看不出程式仍是壞的。
    */
   async function checkFailedUpdates() {
-    // 監聽不到 Vite 的事件時，遮罩不在就當成已經恢復，或壞的檔案沒有人用了；這時再去載入它，Vite 會把遮罩叫回正常的頁面
-    if (!isWatchingUpdates && !document.querySelector(VITE_ERROR_OVERLAY)) {
+    const hasOverlay = Boolean(document.querySelector(VITE_ERROR_OVERLAY));
+
+    // 監聽不到 Vite 的事件時，遮罩不在就當成已經恢復，或壞的檔案沒有人用了；這時再去載入它，會把遮罩叫回來又收不掉
+    if (!isWatchingUpdates && !hasOverlay) {
       failedUpdates.clear();
 
       return;
     }
 
-    try {
-      const results = await Promise.all([...failedUpdates.keys()].map(isSettled));
+    // 引入的檔案仍是壞的時會 reject，等下一次寫入再確認；全部有結果才算確認結束，不留下還在載入的檔案
+    const checks = Promise.allSettled([...failedUpdates.keys()].map(isSettled));
 
-      if (failedUpdates.size > 0 && results.every(Boolean)) {
-        send('stale', '');
-      }
-    } catch {
-      // 引入的檔案仍是壞的，等下一次寫入再確認
+    quietCheck = hasOverlay || isClearedEarly || isUpdating ? null : checks;
+    isClearedEarly = false;
+    void endQuietCheck(checks);
+
+    const results = await checks;
+
+    if (failedUpdates.size > 0 && results.every(({ value }) => value)) {
+      send('stale', '');
     }
   }
 
@@ -336,7 +408,7 @@
     const original = console[level];
 
     console[level] = (...args) => {
-      if (!isViteDebug(level, args)) {
+      if (!isViteStatus(level, args)) {
         send(level, args.map(format).join(' '), args.map(toHtml).join(' '));
       }
 
